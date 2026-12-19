@@ -14,6 +14,7 @@ from moteur import (TOUCHES_RESERVEES, Action, Planificateur, charger_config, ch
 pydirectinput.PAUSE = 0
 pydirectinput.FAILSAFE = False  # souris dans un coin : ne doit pas lever d'exception dans la boucle
 ctk.set_appearance_mode("dark")
+ctk.ThemeManager.theme["CTkFont"]["family"] = "Segoe UI"  # Roboto (défaut) n'est pas installée sous Windows
 
 FOND, CARTE, BORD, BARRE = "#1e1f24", "#2a2b31", "#3a3b42", "#16171b"
 TEXTE, GRIS, BLEU = "#e8e8ec", "#8a8b93", "#4f7cff"
@@ -23,7 +24,7 @@ CLICS = {"Clic gauche": "left", "Clic droit": "right", "Clic milieu": "middle"}
 ETENDUES = {"up": "up", "down": "down", "left": "left", "right": "right", "home": "home", "end": "end",
             "insert": "insert", "delete": "delete", "page up": "pageup", "page down": "pagedown",
             "print screen": "printscreen", "right ctrl": "ctrlright", "right alt": "altright", "alt gr": "altright"}
-LIGNES_VISIBLES, HAUTEUR_LIGNE = 6, 76
+LIGNES_VISIBLES, HAUTEUR_LIGNE = 4, 76
 
 
 def envoyer(action):
@@ -66,19 +67,25 @@ def mmss(secondes):
     return f"{s // 3600}:{s // 60 % 60:02d}:{s % 60:02d}" if s >= 3600 else f"{s // 60}:{s % 60:02d}"
 
 
+def poser_etat(widget, etat):
+    """configure() redessine tout le widget CTk : ne le faire que si l'état change (sinon l'app saccade)."""
+    if widget.cget("state") != etat:
+        widget.configure(state=etat)
+
+
 class Champ(ctk.CTkFrame):
     """Champ − valeur + ; `rappel(v)` renvoie True si la nouvelle valeur est acceptée."""
 
     def __init__(self, master, valeur, lire, ecrire, pas, rappel, largeur=50):
-        super().__init__(master, fg_color=FOND, border_color=BORD, border_width=1, corner_radius=6)
+        super().__init__(master, fg_color=FOND, border_color=BORD, border_width=1, corner_radius=14)
         self.valeur, self.lire, self.ecrire, self.pas, self.rappel = valeur, lire, ecrire, pas, rappel
-        bouton = dict(width=18, height=24, fg_color="transparent", hover_color=BORD, text_color=GRIS)
+        bouton = dict(width=22, height=22, corner_radius=11, fg_color="transparent", hover_color=BORD, text_color=GRIS)
         self.moins = ctk.CTkButton(self, text="−", command=lambda: self._poser(self.pas(self.valeur, -1)), **bouton)
         self.entree = ctk.CTkEntry(self, width=largeur, height=24, border_width=0, fg_color=FOND, justify="center",
                                    font=ctk.CTkFont(size=13, weight="bold"))
         self.plus = ctk.CTkButton(self, text="+", command=lambda: self._poser(self.pas(self.valeur, 1)), **bouton)
-        for col, w in enumerate((self.moins, self.entree, self.plus)):
-            w.grid(row=0, column=col, padx=1, pady=1)
+        for col, (w, px) in enumerate(((self.moins, (4, 0)), (self.entree, 0), (self.plus, (0, 4)))):
+            w.grid(row=0, column=col, padx=px, pady=3)  # marge : les coins arrondis du cadre restent visibles
         self.entree.bind("<Return>", self.valider)
         self.entree.bind("<FocusOut>", self.valider)
         self._afficher()
@@ -104,7 +111,7 @@ class Champ(ctk.CTkFrame):
 
     def activer(self, oui):
         for w in (self.moins, self.entree, self.plus):
-            w.configure(state="normal" if oui else "disabled")
+            poser_etat(w, "normal" if oui else "disabled")
 
 
 class App(ctk.CTk):
@@ -138,12 +145,13 @@ class App(ctk.CTk):
         pad = ctk.CTkFrame(self, fg_color="transparent")
         pad.pack(fill="both", expand=True, padx=14, pady=(4, 14))
         self._titre(pad, "Actions")
-        self.liste = ctk.CTkScrollableFrame(pad, fg_color="transparent", width=352, height=HAUTEUR_LIGNE)
+        self.liste = ctk.CTkScrollableFrame(pad, fg_color="transparent", width=352,
+                                            height=LIGNES_VISIBLES * HAUTEUR_LIGNE)  # hauteur fixe : redimensionner la fenêtre fait tout redessiner
         self.liste.pack(fill="both", expand=True)
         ajout = ctk.CTkFrame(pad, fg_color="transparent")
         ajout.pack(fill="x", pady=(6, 0))
         style = dict(fg_color="transparent", border_width=1, border_color=BORD, text_color=GRIS, hover_color=CARTE,
-                     height=34, corner_radius=8)
+                     height=34, corner_radius=10)
         self.b_touche = ctk.CTkButton(ajout, text="+ Touche clavier", command=self._ajouter_touche, **style)
         self.b_clic = ctk.CTkButton(ajout, text="+ Clic souris", command=self._ajouter_clic, **style)
         self.b_touche.pack(side="left", expand=True, fill="x", padx=(0, 3))
@@ -196,47 +204,62 @@ class App(ctk.CTk):
         return sw, champ
 
     def _construire_lignes(self):
-        for w in self.liste.winfo_children():
-            w.destroy()
-        self.lignes = [self._ligne(i, a) for i, a in enumerate(self.actions)]
-        self.liste.configure(height=max(1, min(len(self.actions), LIGNES_VISIBLES)) * HAUTEUR_LIGNE)
+        self.lignes = [self._ligne(a) for a in self.actions]
         self._appliquer_etat(force=True)
 
-    def _ligne(self, i, a):
+    def _ligne(self, a):
+        """Les rappels retrouvent leur indice au moment du clic : ajouter ou supprimer ne reconstruit rien."""
+        ligne = {}
+        i = lambda: next(k for k, l in enumerate(self.lignes) if l is ligne)  # noqa: E731
         petit = ctk.CTkFont(size=11)
         carte = ctk.CTkFrame(self.liste, fg_color=CARTE, corner_radius=10)
-        carte.pack(fill="x", pady=(0, 2))
         carte.grid_columnconfigure(4, weight=1)
         sw = ctk.CTkSwitch(carte, text="", width=36, switch_width=28, switch_height=16, progress_color=BLEU,
-                           command=lambda: self._basculer_ligne(i, sw))
+                           command=lambda: self._basculer_ligne(i(), sw))
         sw.select() if a.actif else sw.deselect()
         sw.grid(row=0, column=0, padx=(8, 0), pady=8)
         if a.type == "clic":
             libelles = list(CLICS)
             touche = ctk.CTkOptionMenu(carte, values=libelles, width=74, height=28, fg_color=FOND, button_color=FOND,
-                                       button_hover_color=BORD, font=ctk.CTkFont(size=12, weight="bold"),
-                                       command=lambda lib: self._choisir_clic(i, lib))
+                                       button_hover_color=BORD, corner_radius=10,
+                                       font=ctk.CTkFont(size=12, weight="bold"),
+                                       command=lambda lib: self._choisir_clic(i(), lib))
             touche.set(a.libelle if a.libelle in CLICS else libelles[0])
         else:
             touche = ctk.CTkButton(carte, text=a.libelle, width=64, height=28, fg_color=FOND, border_width=1,
-                                   border_color=BORD, hover_color=BORD, corner_radius=6,
-                                   font=ctk.CTkFont(size=13, weight="bold"), command=lambda: self._capturer(i))
+                                   border_color=BORD, hover_color=BORD, corner_radius=10,
+                                   font=ctk.CTkFont(size=13, weight="bold"), command=lambda: self._capturer(i()))
         touche.grid(row=0, column=1, padx=4)
         ctk.CTkLabel(carte, text="toutes\nles", text_color=GRIS, font=petit, justify="right").grid(row=0, column=2)
         intervalle = Champ(carte, a.intervalle, parse_duree, format_duree, pas_duree,
-                           lambda v: self._modifier(i, intervalle=v))
+                           lambda v: self._modifier(i(), intervalle=v))
         intervalle.grid(row=0, column=3, padx=4)
         dans = ctk.CTkLabel(carte, text="—", text_color=TEXTE, font=petit, width=40, justify="right")
         dans.grid(row=0, column=4, sticky="e")
         suppr = ctk.CTkButton(carte, text="✕", width=22, height=22, fg_color="transparent", hover_color=BORD,
-                              text_color="#888", command=lambda: self._supprimer(i))
+                              text_color="#888", command=lambda: self._supprimer(i()))
         suppr.grid(row=0, column=5, padx=(2, 6))
         bas = ctk.CTkFrame(self.liste, fg_color="transparent")
-        bas.pack(fill="x", pady=(0, 6))
         ctk.CTkLabel(bas, text="premier appui après", text_color=GRIS, font=petit).pack(side="left", padx=(42, 6))
-        decalage = Champ(bas, a.decalage, lire_decalage, format_duree, pas_decalage, lambda v: self._modifier(i, decalage=v))
+        decalage = Champ(bas, a.decalage, lire_decalage, format_duree, pas_decalage, lambda v: self._modifier(i(), decalage=v))
         decalage.pack(side="left")
-        return dict(switch=sw, touche=touche, champs=(intervalle, decalage), dans=dans, suppr=suppr)
+        carte.pack(fill="x", pady=(0, 2))  # placés une fois remplis : un seul redessin au lieu d'un par widget
+        bas.pack(fill="x", pady=(0, 6))
+        ligne.update(switch=sw, touche=touche, champs=(intervalle, decalage), dans=dans, suppr=suppr, cadres=(carte, bas))
+        return ligne
+
+    def _retirer_ligne(self, i):
+        with self.verrou:
+            del self.actions[i]
+        for w in self.lignes.pop(i)["cadres"]:
+            w.destroy()
+        self._appliquer_etat(force=True)
+
+    def _nouvelle_ligne(self, a):
+        with self.verrou:
+            self.actions.append(a)
+        self.lignes.append(self._ligne(a))
+        self._appliquer_etat(force=True)
 
     # ---------- édition ----------
     def _editable(self, structure=False):
@@ -272,9 +295,9 @@ class App(ctk.CTk):
         self._griser(i)
 
     def _griser(self, i):
-        ligne = self.lignes[i]
-        if isinstance(ligne["touche"], ctk.CTkButton):
-            ligne["touche"].configure(text_color=TEXTE if self.actions[i].actif else GRIS)
+        touche, couleur = self.lignes[i]["touche"], TEXTE if self.actions[i].actif else GRIS
+        if isinstance(touche, ctk.CTkButton) and touche.cget("text_color") != couleur:
+            touche.configure(text_color=couleur)
 
     def _choisir_clic(self, i, lib):
         if not self._modifier(i, valeur=CLICS[lib], libelle=lib):
@@ -282,26 +305,20 @@ class App(ctk.CTk):
 
     def _supprimer(self, i):
         if self._editable(structure=True):
-            self._valider_champs()  # ne pas perdre une saisie sans Entrée avant de reconstruire les lignes
-            with self.verrou:
-                del self.actions[i]
-            self._construire_lignes()
+            self._valider_champs()  # ne pas perdre une saisie sans Entrée
+            self._retirer_ligne(i)
             self._sauver()
 
     def _ajouter_clic(self):
         if self._editable(structure=True):
-            self._valider_champs()  # ne pas perdre une saisie sans Entrée avant de reconstruire les lignes
-            with self.verrou:
-                self.actions.append(Action("clic", "left", "Clic gauche", 5.0))
-            self._construire_lignes()
+            self._valider_champs()  # ne pas perdre une saisie sans Entrée
+            self._nouvelle_ligne(Action("clic", "left", "Clic gauche", 5.0))
             self._sauver()
 
     def _ajouter_touche(self):
         if self._editable(structure=True):
-            self._valider_champs()  # ne pas perdre une saisie sans Entrée avant de reconstruire les lignes
-            with self.verrou:
-                self.actions.append(Action("touche", "", "?", 60.0))
-            self._construire_lignes()
+            self._valider_champs()  # ne pas perdre une saisie sans Entrée
+            self._nouvelle_ligne(Action("touche", "", "?", 60.0))
             self._capturer(len(self.actions) - 1)
 
     def _capturer(self, i):
@@ -337,9 +354,7 @@ class App(ctk.CTk):
                         self.modifiees.add(i)
                 self._sauver()
         if not a.valeur:  # nouvelle ligne sans touche choisie : on la retire
-            with self.verrou:
-                del self.actions[i]
-            self._construire_lignes()
+            self._retirer_ligne(i)
         else:
             self.lignes[i]["touche"].configure(text=a.libelle)
             self._appliquer_etat(force=True)
@@ -458,21 +473,23 @@ class App(ctk.CTk):
         champs, structure = self._editable(), self._editable(structure=True)
         etat = "normal" if champs else "disabled"
         for i, ligne in enumerate(self.lignes):
-            ligne["switch"].configure(state=etat)
-            ligne["touche"].configure(state=etat)
+            poser_etat(ligne["switch"], etat)
+            poser_etat(ligne["touche"], etat)
             for c in ligne["champs"]:
                 c.activer(champs)
-            ligne["suppr"].configure(state="normal" if structure else "disabled")
+            poser_etat(ligne["suppr"], "normal" if structure else "disabled")
             self._griser(i)
         for b in (self.b_touche, self.b_clic):
-            b.configure(state="normal" if structure else "disabled")
+            poser_etat(b, "normal" if structure else "disabled")
         for sw, c in self.arret_widgets:
-            sw.configure(state=etat)
+            poser_etat(sw, etat)
             c.activer(champs)
         texte = {"pret": "▶ Démarrer", "en_cours": "⏸ Pause", "pause": "▶ Reprendre"}[self.plan.etat]
         occupe = self.capture is not None or self.decompte is not None
-        self.b_go.configure(text=texte, state="disabled" if occupe else "normal")
-        self.b_stop.configure(state="normal" if self.plan.etat != "pret" or self.decompte is not None else "disabled")
+        if self.b_go.cget("text") != texte:
+            self.b_go.configure(text=texte)
+        poser_etat(self.b_go, "disabled" if occupe else "normal")
+        poser_etat(self.b_stop, "normal" if self.plan.etat != "pret" or self.decompte is not None else "disabled")
 
     def fermer(self):
         self._valider_champs()  # saisie en cours sans Entrée : la garder
