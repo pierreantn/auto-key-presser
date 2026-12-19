@@ -1,43 +1,55 @@
 # Auto Key Presser
 
-Une petite app Windows qui appuie toute seule sur des touches du clavier (ou clique avec la souris) à intervalle régulier, même dans un jeu. Chaque touche a sa propre durée.
+Une petite app Windows qui appuie toute seule sur des touches du clavier ou clique avec la souris, à intervalle régulier, même dans un jeu. Chaque action a son propre intervalle.
 
-**[⬇ Télécharger AutoKeyPresser.exe](https://github.com/pierreantn/auto-key-presser/releases/latest/download/AutoKeyPresser.exe)** (Windows, rien à installer)
+**[⬇ Télécharger AutoKeyPresser.exe](https://github.com/pierreantn/auto-key-presser/releases/latest/download/AutoKeyPresser.exe)** (Windows 10 et 11, rien à installer)
 
-## Installation
+## Premier lancement
 
-1. Télécharge `AutoKeyPresser.exe` depuis la [dernière Release](https://github.com/pierreantn/auto-key-presser/releases/latest) et lance-le. Rien d'autre à installer.
-2. Windows demande les droits administrateur : c'est normal. Un jeu lancé en administrateur ignore les touches envoyées par une app qui ne l'est pas.
-3. Si Windows affiche un avertissement SmartScreen (l'exe n'est pas signé), clique sur « Informations complémentaires » puis « Exécuter quand même ». Windows Defender peut aussi signaler cet exe non signé (il écoute le clavier et demande les droits administrateur) : à autoriser si tu l'as téléchargé depuis la page Releases de ce dépôt.
+- Windows demande les droits administrateur : c'est normal. Sans eux, un jeu lancé en administrateur ignorerait les touches envoyées.
+- L'exe n'est pas signé : si Windows SmartScreen affiche un avertissement, clique sur « Informations complémentaires » puis « Exécuter quand même ». Windows Defender peut aussi le signaler, car il écoute le clavier pour les raccourcis F6 / F7.
 
 ## Utilisation
 
-- Chaque ligne est une action avec son interrupteur (actif / inactif).
-- **toutes les** : l'intervalle entre deux appuis (ex. 4 min). Minimum 0,1 s.
-- **Premier appui après** (sous la liste) : le délai avant le premier appui, le même pour toutes les actions.
-- **+ Touche clavier** : ajoute une ligne, clique sur le bouton de la touche puis appuie sur la touche voulue (F6 et F7 sont réservées).
-- **+ Clic souris** : ajoute un clic de souris.
-- **Arrêt automatique** : au bout d'une durée de fonctionnement, d'un nombre total d'appuis, ou les deux (le premier atteint arrête). Les deux coupés = sans fin.
-- **Démarrer** : un compte à rebours de 3 s te laisse le temps de cliquer dans ton jeu.
-- **F6** : démarrer / pause / reprendre. **F7** : stop. Ça marche même quand le jeu est au premier plan.
-- Les durées se modifient seulement à l'arrêt ou en pause.
-- Les réglages sont sauvegardés dans `%APPDATA%\AutoKeyPresser\config.json`.
+1. Ajoute tes actions avec **Touche clavier** (clique sur la case de la touche, puis appuie sur la touche voulue) ou **Clic souris** (gauche, droit ou milieu).
+2. Pour chaque action, règle **toutes les** : le temps entre deux appuis, par exemple `4 min`, `30 s` ou `1:30`. Minimum 0,1 s.
+3. **Premier appui après**, sous la liste : le délai avant le tout premier appui, le même pour toutes les actions.
+4. Clique sur **Démarrer** : un compte à rebours de 3 s te laisse le temps de cliquer dans ton jeu.
 
-## Depuis les sources
+Autres réglages :
+
+- L'interrupteur d'une ligne la désactive sans la supprimer ; **✕** la supprime.
+- **Arrêt automatique** : après une durée, après un nombre total d'appuis, ou les deux (le premier atteint arrête). Les deux coupés = sans fin.
+- La **punaise** en haut à droite passe en vue compacte, toujours au-dessus des autres fenêtres : seulement les actions actives et le temps avant leur prochain appui.
+- Les intervalles se modifient à l'arrêt ou en pause. Les actions s'ajoutent et se suppriment à l'arrêt.
+- Les réglages sont gardés d'une fois sur l'autre dans `%APPDATA%\AutoKeyPresser\config.json`.
+
+## Raccourcis
+
+Ils marchent même quand le jeu est au premier plan.
+
+| Touche | Action |
+|---|---|
+| **F6** | Démarrer / pause / reprendre |
+| **F7** | Stop |
+
+## Limites
+
+- Touches non prises en charge (l'app les refuse) : Suppr, Inser, Début, Fin, Page ↑ / ↓, Alt Gr, Ctrl droit, Impr. écran, chiffres, Entrée et « / » du pavé numérique.
+- F6 et F7 sont réservées aux raccourcis.
+- La touche choisie est la touche physique : sur un clavier AZERTY, Z envoie bien Z.
+
+## Pour les développeurs
+
+Il faut Python 3 (testé avec 3.13) :
 
 ```
 pip install -r requirements.txt
 python auto_key_presser.py
 ```
 
-Lance le terminal en administrateur pour que les touches arrivent dans un jeu admin.
+Lance le terminal en administrateur pour que les touches arrivent dans un jeu lancé en administrateur.
 
-## Construire le .exe
-
-Double-clique sur `build.bat`. Résultat : `dist\AutoKeyPresser.exe`. Clone le projet dans un chemin court (ex. `C:\akp`) : un chemin très long fait échouer PyInstaller.
-
-## Tests
-
-```
-python -m unittest test_moteur -v
-```
+- **Construire l'exe** : double-clique sur `build.bat`. Résultat : `dist\AutoKeyPresser.exe`. Place le projet dans un chemin court (ex. `C:\akp`) : un chemin très long fait échouer PyInstaller.
+- **Tests** : `python -m unittest test_moteur -v`
+- `moteur.py` contient la logique (durées, minuterie, sauvegarde, touches) et `auto_key_presser.py` la fenêtre.
