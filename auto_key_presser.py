@@ -22,7 +22,7 @@ CLICS = {"Clic gauche": "left", "Clic droit": "right", "Clic milieu": "middle"}
 # touches étendues (lib keyboard) -> nom pydirectinput ; la lib ne donne pas le drapeau « étendue »
 ETENDUES = {"up": "up", "down": "down", "left": "left", "right": "right", "home": "home", "end": "end",
             "insert": "insert", "delete": "delete", "page up": "pageup", "page down": "pagedown",
-            "right ctrl": "ctrlright", "right alt": "altright", "alt gr": "altright"}
+            "print screen": "printscreen", "right ctrl": "ctrlright", "right alt": "altright", "alt gr": "altright"}
 LIGNES_VISIBLES, HAUTEUR_LIGNE = 6, 76
 
 
@@ -327,7 +327,7 @@ class App(ctk.CTk):
             self._msg("F6 et F7 sont réservées au pilotage")
         elif nom not in ("esc", "escape"):
             etendue = ev.is_keypad is False and nom in ETENDUES
-            valeur = touche_pydirectinput(ev.scan_code, ETENDUES.get(nom, nom), etendue)
+            valeur = touche_pydirectinput(ev.scan_code, ETENDUES.get(nom, nom), etendue, bool(ev.is_keypad))
             if valeur is None:
                 self._msg("Touche non prise en charge")
             else:

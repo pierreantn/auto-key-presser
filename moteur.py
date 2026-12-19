@@ -25,7 +25,7 @@ _FORMATS = [  # (regex, secondes par groupe)
 
 def parse_duree(texte):
     """Texte -> secondes, ou None si invalide, < DUREE_MIN ou > DUREE_MAX (inf compris)."""
-    t = re.sub(r"\s+", "", texte.lower())
+    t = re.sub(r"\s+", "", texte.lower()).replace(",", ".")
     for motif, poids in _FORMATS:
         m = re.fullmatch(motif, t)
         if m:
@@ -61,16 +61,20 @@ def pas_appuis(n, sens):
     return max(1, n - 1 if n <= 100 else max(100, n - 10))
 
 
+FLECHES = ("up", "down", "left", "right")  # seules touches étendues que pydirectinput 1.0.4 envoie correctement
 _INVERSE = {}  # scan code -> premier nom de KEYBOARD_MAPPING (les noms partagent parfois un code)
 for _nom, _code in pydirectinput.KEYBOARD_MAPPING.items():
-    _INVERSE.setdefault(_code, _nom)
+    if _nom not in FLECHES:  # code 72 etc. : sans flèche, le pavé numérique ne devient pas une flèche
+        _INVERSE.setdefault(_code, _nom)
 
 
-def touche_pydirectinput(scan_code, nom, etendue):
+def touche_pydirectinput(scan_code, nom, etendue, pave=False):
     """Touche capturée (lib keyboard) -> nom pydirectinput envoyant la même touche physique, ou None."""
-    if etendue:  # touches étendues (flèches, etc.) : le nom capturé est déjà celui de pydirectinput
-        return nom if nom in pydirectinput.KEYBOARD_MAPPING else None
-    if pydirectinput.KEYBOARD_MAPPING.get(nom) == scan_code:  # garder 'space' plutôt que ' ' (même code)
+    if etendue:  # les autres étendues (Suppr, Fin...) auraient un faux scan code : non prises en charge
+        return nom if nom in FLECHES else None
+    if pave and scan_code in (28, 53):  # Entrée / « / » du pavé : pydirectinput enverrait la touche principale
+        return None
+    if nom not in FLECHES and pydirectinput.KEYBOARD_MAPPING.get(nom) == scan_code:  # 'space' plutôt que ' '
         return nom
     return _INVERSE.get(scan_code)  # sinon (ex. AZERTY : 'z' capturé, code physique de 'w')
 

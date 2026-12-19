@@ -11,7 +11,7 @@ from moteur import (Action, ArretAuto, Planificateur, DUREE_MIN, charger_config,
 class TestDurees(unittest.TestCase):
     def test_parse(self):
         for txt, s in [("30", 30), ("30s", 30), ("2m", 120), ("2 min", 120), ("1:30", 90),
-                       ("1h30", 5400), ("1:00:00", 3600), ("0.5", 0.5), (" 2 MIN ", 120)]:
+                       ("1h30", 5400), ("1:00:00", 3600), ("0.5", 0.5), ("0,5", 0.5), ("1,5m", 90), (" 2 MIN ", 120)]:
             self.assertEqual(parse_duree(txt), s, txt)
 
     def test_parse_invalide(self):
@@ -164,6 +164,17 @@ class TestTouches(unittest.TestCase):
 
     def test_fleche(self):
         self.assertEqual(touche_pydirectinput(72, "up", True), "up")
+
+    def test_etendue_non_prise_en_charge(self):  # Suppr/Fin/Impr. écran : faux scan code avec pydirectinput
+        self.assertIsNone(touche_pydirectinput(83, "delete", True))
+        self.assertIsNone(touche_pydirectinput(55, "printscreen", True))
+
+    def test_pave_numerique(self):  # numpad 8 (Verr. num) n'est pas la flèche haut
+        self.assertIsNone(touche_pydirectinput(72, "8", False))
+        self.assertIsNone(touche_pydirectinput(72, "up", False, True))
+        self.assertIsNone(touche_pydirectinput(53, "/", False, True))
+        self.assertIsNone(touche_pydirectinput(28, "enter", False, True))
+        self.assertEqual(touche_pydirectinput(28, "enter", False), "enter")
 
     def test_inconnue(self):
         self.assertIsNone(touche_pydirectinput(999, "truc", False))

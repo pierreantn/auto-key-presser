@@ -6,7 +6,7 @@ Une petite app Windows qui appuie toute seule sur des touches du clavier (ou cli
 
 1. Télécharge `AutoKeyPresser.exe` et lance-le. Rien d'autre à installer.
 2. Windows demande les droits administrateur : c'est normal. Un jeu lancé en administrateur ignore les touches envoyées par une app qui ne l'est pas.
-3. Si Windows affiche un avertissement SmartScreen (l'exe n'est pas signé), clique sur « Informations complémentaires » puis « Exécuter quand même ».
+3. Si Windows affiche un avertissement SmartScreen (l'exe n'est pas signé), clique sur « Informations complémentaires » puis « Exécuter quand même ». Windows Defender peut aussi signaler cet exe non signé (il écoute le clavier et demande les droits administrateur) : à autoriser si tu l'as construit toi-même.
 
 ## Utilisation
 
@@ -33,7 +33,7 @@ Lance le terminal en administrateur pour que les touches arrivent dans un jeu ad
 
 ## Construire le .exe
 
-Double-clique sur `build.bat`. Résultat : `dist\AutoKeyPresser.exe`.
+Double-clique sur `build.bat`. Résultat : `dist\AutoKeyPresser.exe`. Clone le projet dans un chemin court (ex. `C:\akp`) : un chemin très long fait échouer PyInstaller.
 
 ## Tests
 
