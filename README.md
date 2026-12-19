@@ -1,2 +1,42 @@
-# auto-key-presser
-Autoclicker Python qui alterne automatiquement les touches Z et S toutes les 2 minutes, compatible avec les jeux grâce à pydirectinput.
+# Auto Key Presser
+
+Une petite app Windows qui appuie toute seule sur des touches du clavier (ou clique avec la souris) à intervalle régulier, même dans un jeu. Chaque touche a sa propre durée.
+
+## Installation
+
+1. Télécharge `AutoKeyPresser.exe` et lance-le. Rien d'autre à installer.
+2. Windows demande les droits administrateur : c'est normal. Un jeu lancé en administrateur ignore les touches envoyées par une app qui ne l'est pas.
+3. Si Windows affiche un avertissement SmartScreen (l'exe n'est pas signé), clique sur « Informations complémentaires » puis « Exécuter quand même ».
+
+## Utilisation
+
+- Chaque ligne est une action avec son interrupteur (actif / inactif).
+- **toutes les** : l'intervalle entre deux appuis (ex. 4 min). Minimum 0,1 s.
+- **premier appui après** : le décalage avant le premier appui.
+- Exemple : Z toutes les 4 min (décalage 0) et S toutes les 4 min avec un décalage de 2 min. Z puis S, une touche toutes les 2 min : c'est l'ancien comportement.
+- **+ Touche clavier** : ajoute une ligne, clique sur le bouton de la touche puis appuie sur la touche voulue (F6 et F7 sont réservées).
+- **+ Clic souris** : ajoute un clic de souris.
+- **Arrêt automatique** : au bout d'une durée de fonctionnement, d'un nombre total d'appuis, ou les deux (le premier atteint arrête). Les deux coupés = sans fin.
+- **Démarrer** : un compte à rebours de 3 s te laisse le temps de cliquer dans ton jeu.
+- **F6** : démarrer / pause / reprendre. **F7** : stop. Ça marche même quand le jeu est au premier plan.
+- Les durées se modifient seulement à l'arrêt ou en pause.
+- Les réglages sont sauvegardés dans `%APPDATA%\AutoKeyPresser\config.json`.
+
+## Depuis les sources
+
+```
+pip install -r requirements.txt
+python auto_key_presser.py
+```
+
+Lance le terminal en administrateur pour que les touches arrivent dans un jeu admin.
+
+## Construire le .exe
+
+Double-clique sur `build.bat`. Résultat : `dist\AutoKeyPresser.exe`.
+
+## Tests
+
+```
+python -m unittest test_moteur -v
+```
