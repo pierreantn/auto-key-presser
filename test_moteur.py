@@ -1,6 +1,10 @@
+import json
+import tempfile
 import unittest
+from pathlib import Path
 
-from moteur import Action, ArretAuto, Planificateur, DUREE_MIN, format_duree, parse_duree, pas_appuis, pas_duree
+from moteur import (Action, ArretAuto, Planificateur, DUREE_MIN, charger_config, config_defaut, format_duree,
+                    parse_duree, pas_appuis, pas_duree, sauver_config)
 
 
 class TestDurees(unittest.TestCase):
@@ -140,6 +144,36 @@ class TestPlanificateur(unittest.TestCase):
         self.t[0] = 9
         self.assertEqual((p.etat, p.ecoule()), ("pret", 4))
         self.assertIsNone(p.restant(0))
+
+
+class TestConfig(unittest.TestCase):
+    def test_aller_retour(self):
+        actions = [A("Z", 60, 5), Action("clic", "left", "Clic G", 2.5, 1.0, False)]
+        arret = ArretAuto(duree_actif=True, duree=90.0, appuis_actif=True, appuis=7)
+        with tempfile.TemporaryDirectory() as dossier:
+            chemin = Path(dossier) / "sous" / "config.json"  # dossier parent inexistant
+            sauver_config(chemin, actions, arret)
+            self.assertEqual(charger_config(chemin), (actions, arret))
+
+    def test_config_absente(self):
+        with tempfile.TemporaryDirectory() as dossier:
+            self.assertEqual(charger_config(Path(dossier) / "config.json"), config_defaut())
+
+    def test_config_corrompue(self):
+        cas = ["{pas du json", json.dumps({"arret": {}}), json.dumps({"actions": [{"type": "touche"}], "arret": {}}),
+               json.dumps({"actions": [], "arret": {"inconnu": 1}})]
+        with tempfile.TemporaryDirectory() as dossier:
+            chemin = Path(dossier) / "config.json"
+            for contenu in cas:
+                chemin.write_text(contenu, encoding="utf-8")
+                self.assertEqual(charger_config(chemin), config_defaut(), contenu)
+
+    def test_defaut(self):
+        actions, arret = config_defaut()
+        self.assertEqual(actions, [Action("touche", "w", "Z", 240.0, 0.0), Action("touche", "s", "S", 240.0, 120.0)])
+        self.assertEqual(arret, ArretAuto())
+        self.assertFalse(arret.duree_actif)
+        self.assertFalse(arret.appuis_actif)
 
 
 if __name__ == "__main__":

@@ -1,7 +1,10 @@
 """Logique pure de l'app : durées, (plus tard) planification et config."""
+import json
+import os
 import re
 import time
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
+from pathlib import Path
 
 DUREE_MIN = 0.1
 
@@ -141,3 +144,29 @@ class Planificateur:
             self._prochain[i] = suivant if suivant > now else now + a.intervalle
             if self.arret.appuis_actif and self.nb_appuis >= self.arret.appuis:
                 return self.arreter()
+
+
+def chemin_config():
+    base = os.environ.get("APPDATA") or Path.home()
+    return Path(base) / "AutoKeyPresser" / "config.json"
+
+
+def config_defaut():
+    return ([Action("touche", "w", "Z", 240.0, 0.0), Action("touche", "s", "S", 240.0, 120.0)], ArretAuto())
+
+
+def charger_config(chemin):
+    try:
+        data = json.loads(Path(chemin).read_text(encoding="utf-8"))
+        return [Action(**d) for d in data["actions"]], ArretAuto(**data["arret"])
+    except Exception:  # absente, corrompue ou champ inconnu/manquant : réglages par défaut
+        return config_defaut()
+
+
+def sauver_config(chemin, actions, arret):
+    chemin = Path(chemin)
+    chemin.parent.mkdir(parents=True, exist_ok=True)
+    data = {"actions": [asdict(a) for a in actions], "arret": asdict(arret)}
+    tmp = chemin.with_name(chemin.name + ".tmp")  # écriture atomique : pas de config à moitié écrite
+    tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+    os.replace(tmp, chemin)
