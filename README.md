@@ -2,6 +2,8 @@
 
 Une petite app Windows qui appuie toute seule sur des touches du clavier (ou clique avec la souris) à intervalle régulier, même dans un jeu. Chaque touche a sa propre durée.
 
+**[⬇ Télécharger AutoKeyPresser.exe](https://github.com/pierreantn/auto-key-presser/releases/latest/download/AutoKeyPresser.exe)** (Windows, rien à installer)
+
 ## Installation
 
 1. Télécharge `AutoKeyPresser.exe` depuis la [dernière Release](https://github.com/pierreantn/auto-key-presser/releases/latest) et lance-le. Rien d'autre à installer.
