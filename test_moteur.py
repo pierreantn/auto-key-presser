@@ -5,7 +5,7 @@ from dataclasses import asdict
 from pathlib import Path
 
 from moteur import (Action, ArretAuto, Planificateur, DUREE_MIN, charger_config, config_defaut, format_duree,
-                    parse_duree, pas_appuis, pas_duree, sauver_config)
+                    parse_duree, pas_appuis, pas_duree, sauver_config, touche_pydirectinput)
 
 
 class TestDurees(unittest.TestCase):
@@ -145,6 +145,26 @@ class TestPlanificateur(unittest.TestCase):
         self.t[0] = 9
         self.assertEqual((p.etat, p.ecoule()), ("pret", 4))
         self.assertIsNone(p.restant(0))
+
+
+class TestTouches(unittest.TestCase):
+    def test_scan_azerty(self):  # Z physique sur AZERTY = scan 17 = 'w' de pydirectinput
+        self.assertEqual(touche_pydirectinput(17, "z", False), "w")
+
+    def test_scan_qwerty(self):
+        self.assertEqual(touche_pydirectinput(31, "s", False), "s")
+
+    def test_espace(self):
+        self.assertEqual(touche_pydirectinput(57, "space", False), "space")
+
+    def test_fleche(self):
+        self.assertEqual(touche_pydirectinput(72, "up", True), "up")
+
+    def test_inconnue(self):
+        self.assertIsNone(touche_pydirectinput(999, "truc", False))
+
+    def test_etendue_inconnue(self):
+        self.assertIsNone(touche_pydirectinput(999, "truc", True))
 
 
 class TestConfig(unittest.TestCase):

@@ -7,7 +7,10 @@ import time
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
+import pydirectinput
+
 DUREE_MIN = 0.1
+TOUCHES_RESERVEES = {"f6", "f7"}  # pilotage global (démarrer/pause, stop) : refusées comme touche d'action
 
 _NB = r"(\d+(?:\.\d+)?)"
 _FORMATS = [  # (regex, secondes par groupe)
@@ -55,6 +58,20 @@ def pas_appuis(n, sens):
     if sens > 0:
         return n + (1 if n < 100 else 10)
     return max(1, n - 1 if n <= 100 else max(100, n - 10))
+
+
+_INVERSE = {}  # scan code -> premier nom de KEYBOARD_MAPPING (les noms partagent parfois un code)
+for _nom, _code in pydirectinput.KEYBOARD_MAPPING.items():
+    _INVERSE.setdefault(_code, _nom)
+
+
+def touche_pydirectinput(scan_code, nom, etendue):
+    """Touche capturée (lib keyboard) -> nom pydirectinput envoyant la même touche physique, ou None."""
+    if etendue:  # touches étendues (flèches, etc.) : le nom capturé est déjà celui de pydirectinput
+        return nom if nom in pydirectinput.KEYBOARD_MAPPING else None
+    if pydirectinput.KEYBOARD_MAPPING.get(nom) == scan_code:  # garder 'space' plutôt que ' ' (même code)
+        return nom
+    return _INVERSE.get(scan_code)  # sinon (ex. AZERTY : 'z' capturé, code physique de 'w')
 
 
 @dataclass
