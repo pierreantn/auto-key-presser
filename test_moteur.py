@@ -236,7 +236,7 @@ class TestConfig(unittest.TestCase):
 
     def test_defaut(self):
         actions, arret = config_defaut()
-        self.assertEqual(actions, [Action("touche", "w", "Z", 240.0, 0.0), Action("touche", "s", "S", 240.0, 120.0)])
+        self.assertEqual(actions, [Action("touche", "w", "Z", 120.0, 0.0)])
         self.assertEqual(arret, ArretAuto())
         self.assertFalse(arret.duree_actif)
         self.assertFalse(arret.appuis_actif)

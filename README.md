@@ -12,8 +12,7 @@ Une petite app Windows qui appuie toute seule sur des touches du clavier (ou cli
 
 - Chaque ligne est une action avec son interrupteur (actif / inactif).
 - **toutes les** : l'intervalle entre deux appuis (ex. 4 min). Minimum 0,1 s.
-- **premier appui après** : le décalage avant le premier appui.
-- Exemple : Z toutes les 4 min (décalage 0) et S toutes les 4 min avec un décalage de 2 min. Z puis S, une touche toutes les 2 min : c'est l'ancien comportement.
+- **Premier appui après** (sous la liste) : le délai avant le premier appui, le même pour toutes les actions.
 - **+ Touche clavier** : ajoute une ligne, clique sur le bouton de la touche puis appuie sur la touche voulue (F6 et F7 sont réservées).
 - **+ Clic souris** : ajoute un clic de souris.
 - **Arrêt automatique** : au bout d'une durée de fonctionnement, d'un nombre total d'appuis, ou les deux (le premier atteint arrête). Les deux coupés = sans fin.

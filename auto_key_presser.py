@@ -26,7 +26,7 @@ CLICS = {"Clic gauche": "left", "Clic droit": "right", "Clic milieu": "middle"}
 ETENDUES = {"up": "up", "down": "down", "left": "left", "right": "right", "home": "home", "end": "end",
             "insert": "insert", "delete": "delete", "page up": "pageup", "page down": "pagedown",
             "print screen": "printscreen", "right ctrl": "ctrlright", "right alt": "altright", "alt gr": "altright"}
-LIGNES_VISIBLES, HAUTEUR_LIGNE, LARGEUR_TOUCHE = 4, 76, 104
+LIGNES_VISIBLES, HAUTEUR_LIGNE, LARGEUR_TOUCHE = 5, 52, 104
 
 
 def envoyer(action):
@@ -135,6 +135,10 @@ class App(ctk.CTk):
         self.resizable(False, True)
         self.chemin = chemin_config()
         self.actions, self.arret = charger_config(self.chemin)
+        # un seul « premier appui après » pour toutes les actions (stocké dans chaque Action.decalage)
+        self.decalage = self.actions[0].decalage if self.actions else 0.0
+        for a in self.actions:
+            a.decalage = self.decalage
         self.verrou = threading.Lock()
         self.envois = queue.Queue()  # envoyés par un thread à part : tick() ne garde pas le verrou 0,1 s par touche
         self.plan = Planificateur(self.actions, self.arret, self.envois.put)
@@ -184,6 +188,13 @@ class App(ctk.CTk):
                                     command=self._ajouter_clic, **style)
         self.b_touche.pack(side="left", expand=True, fill="x", padx=(0, 3))
         self.b_clic.pack(side="left", expand=True, fill="x", padx=(3, 0))
+        carte = ctk.CTkFrame(pad, fg_color=CARTE, corner_radius=10)
+        carte.pack(fill="x", pady=(6, 0))
+        ctk.CTkLabel(carte, text="Premier appui après", text_color=TEXTE,
+                     font=ctk.CTkFont(size=12)).pack(side="left", padx=(12, 8), pady=8)
+        self.champ_decalage = Champ(carte, self.decalage, lire_decalage, format_duree, pas_decalage,
+                                    self._modifier_decalage, largeur=56)
+        self.champ_decalage.pack(side="left")
 
         self._titre(pad, "Arrêt automatique")
         self.arret_widgets = [
@@ -311,13 +322,8 @@ class App(ctk.CTk):
         suppr = ctk.CTkButton(carte, text="✕", width=22, height=22, fg_color="transparent", hover_color=BORD,
                               text_color="#888", command=lambda: self._supprimer(i()))
         suppr.grid(row=0, column=5, padx=(2, 6))
-        bas = ctk.CTkFrame(self.liste, fg_color="transparent")
-        ctk.CTkLabel(bas, text="premier appui après", text_color=GRIS, font=petit).pack(side="left", padx=(42, 6))
-        decalage = Champ(bas, a.decalage, lire_decalage, format_duree, pas_decalage, lambda v: self._modifier(i(), decalage=v))
-        decalage.pack(side="left")
-        carte.pack(fill="x", pady=(0, 2))  # placés une fois remplis : un seul redessin au lieu d'un par widget
-        bas.pack(fill="x", pady=(0, 6))
-        ligne.update(switch=sw, touche=touche, champs=(intervalle, decalage), dans=dans, suppr=suppr, cadres=(carte, bas))
+        carte.pack(fill="x", pady=(0, 6))  # placée une fois remplie : un seul redessin au lieu d'un par widget
+        ligne.update(switch=sw, touche=touche, champs=(intervalle,), dans=dans, suppr=suppr, cadres=(carte,))
         return ligne
 
     def _retirer_ligne(self, i):
@@ -347,6 +353,18 @@ class App(ctk.CTk):
                 setattr(self.actions[i], k, v)
             if self.plan.etat == "pause":
                 self.modifiees.add(i)
+        self._sauver()
+        return True
+
+    def _modifier_decalage(self, v):
+        if not self._editable():
+            return False
+        with self.verrou:
+            self.decalage = v
+            for i, a in enumerate(self.actions):
+                a.decalage = v
+                if self.plan.etat == "pause":
+                    self.modifiees.add(i)
         self._sauver()
         return True
 
@@ -384,13 +402,13 @@ class App(ctk.CTk):
     def _ajouter_clic(self):
         if self._editable(structure=True):
             self._valider_champs()  # ne pas perdre une saisie sans Entrée
-            self._nouvelle_ligne(Action("clic", "left", "Clic gauche", 5.0))
+            self._nouvelle_ligne(Action("clic", "left", "Clic gauche", 5.0, self.decalage))
             self._sauver()
 
     def _ajouter_touche(self):
         if self._editable(structure=True):
             self._valider_champs()  # ne pas perdre une saisie sans Entrée
-            self._nouvelle_ligne(Action("touche", "", "?", 60.0))
+            self._nouvelle_ligne(Action("touche", "", "?", 60.0, self.decalage))
             self._capturer(len(self.actions) - 1)
 
     def _capturer(self, i):
@@ -447,6 +465,7 @@ class App(ctk.CTk):
                 c.valider()
         for _, c in self.arret_widgets:
             c.valider()
+        self.champ_decalage.valider()
 
     def _f6(self):
         if self.capture is not None:
@@ -577,6 +596,7 @@ class App(ctk.CTk):
         for sw, c in self.arret_widgets:
             poser_etat(sw, etat)
             c.activer(champs)
+        self.champ_decalage.activer(champs)
         texte, img = {"pret": (" Démarrer", "play"), "en_cours": (" Pause", "pause"),
                       "pause": (" Reprendre", "play")}[self.plan.etat]
         occupe = self.capture is not None or self.decompte is not None

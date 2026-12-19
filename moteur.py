@@ -175,7 +175,7 @@ def chemin_config():
 
 
 def config_defaut():
-    return ([Action("touche", "w", "Z", 240.0, 0.0), Action("touche", "s", "S", 240.0, 120.0)], ArretAuto())
+    return ([Action("touche", "w", "Z", 120.0, 0.0)], ArretAuto())
 
 
 def _nombre(x):
