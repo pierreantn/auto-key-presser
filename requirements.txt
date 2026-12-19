@@ -1,0 +1,4 @@
+customtkinter
+pydirectinput
+keyboard
+pyinstaller
