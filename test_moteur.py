@@ -1,6 +1,6 @@
 import unittest
 
-from moteur import DUREE_MIN, format_duree, parse_duree, pas_appuis, pas_duree
+from moteur import Action, ArretAuto, Planificateur, DUREE_MIN, format_duree, parse_duree, pas_appuis, pas_duree
 
 
 class TestDurees(unittest.TestCase):
@@ -34,6 +34,112 @@ class TestDurees(unittest.TestCase):
         self.assertEqual(pas_duree(600, -1), 570)
         self.assertEqual(pas_appuis(101, -1), 100)
         self.assertEqual(pas_appuis(100, -1), 99)
+
+
+def A(lib, interv, dec=0.0, actif=True):
+    return Action("touche", lib.lower(), lib, interv, dec, actif)
+
+
+class TestPlanificateur(unittest.TestCase):
+    def mk(self, actions, arret=None):
+        self.t, self.sent = [0.0], []
+        self.p = Planificateur(actions, arret or ArretAuto(), lambda a: self.sent.append(a.libelle),
+                               lambda: self.t[0])
+        return self.p
+
+    def tick_a(self, *instants):
+        for i in instants:
+            self.t[0] = i
+            self.p.tick()
+
+    def test_intervalles_et_decalage(self):
+        p = self.mk([A("Z", 240), A("S", 240, 120)])
+        p.demarrer()
+        self.tick_a(0, 120, 240, 360)
+        self.assertEqual(self.sent, ["Z", "S", "Z", "S"])
+
+    def test_simultanes_dans_l_ordre(self):
+        p = self.mk([A("A", 10), A("B", 10)])
+        p.demarrer()
+        self.tick_a(0)
+        self.assertEqual(self.sent, ["A", "B"])
+
+    def test_pause_ne_rattrape_pas(self):
+        p = self.mk([A("Z", 10)])
+        p.demarrer()
+        p.tick()
+        self.t[0] = 5
+        p.pause()
+        self.t[0] = 1000
+        p.reprendre()
+        p.tick()
+        self.assertEqual(self.sent, ["Z"])
+        self.assertEqual(p.restant(0), 5)
+        self.tick_a(1005)
+        self.assertEqual(self.sent, ["Z", "Z"])
+        self.assertEqual(p.ecoule(), 10)
+
+    def test_reprendre_modifiee(self):
+        acts = [A("Z", 10)]
+        p = self.mk(acts)
+        p.demarrer()
+        p.tick()
+        self.t[0] = 5
+        p.pause()
+        acts[0].intervalle = 60
+        self.t[0] = 7
+        p.reprendre({0})
+        self.assertEqual(p.restant(0), 60)
+
+    def test_active_pendant_pause(self):
+        acts = [A("Z", 10), A("S", 10, 3, actif=False)]
+        p = self.mk(acts)
+        p.demarrer()
+        self.assertIsNone(p.restant(1))
+        p.pause()
+        acts[1].actif = True
+        p.reprendre({1})
+        self.assertEqual(p.restant(1), 3)
+
+    def test_aucune_action_active(self):
+        for acts in ([], [A("Z", 1, actif=False)]):
+            p = self.mk(acts)
+            p.demarrer()
+            self.tick_a(*range(0, 101, 10))
+            self.assertEqual(self.sent, [])
+            self.assertEqual(p.etat, "en_cours")
+
+    def test_arret_appuis(self):
+        p = self.mk([A("A", 1)], ArretAuto(appuis_actif=True, appuis=3))
+        p.demarrer()
+        self.tick_a(*range(11))
+        self.assertEqual(len(self.sent), 3)
+        self.assertEqual(p.etat, "pret")
+
+    def test_arret_duree(self):
+        p = self.mk([A("A", 1)], ArretAuto(duree_actif=True, duree=2.5))
+        p.demarrer()
+        self.tick_a(0, 1, 2)
+        self.assertEqual(p.etat, "en_cours")
+        self.tick_a(3)
+        self.assertEqual(len(self.sent), 3)
+        self.assertEqual(p.etat, "pret")
+
+    def test_restant_inactive(self):
+        p = self.mk([A("A", 1, actif=False)])
+        self.assertIsNone(p.restant(0))
+        p.demarrer()
+        self.assertIsNone(p.restant(0))
+
+    def test_ecoule_apres_stop(self):
+        p = self.mk([A("A", 1)])
+        self.assertEqual(p.ecoule(), 0)
+        p.demarrer()
+        self.t[0] = 4
+        p.arreter()
+        self.t[0] = 9
+        self.assertEqual((p.etat, p.ecoule()), ("pret", 4))
+        self.assertIsNone(p.restant(0))
 
 
 if __name__ == "__main__":

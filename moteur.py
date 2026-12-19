@@ -1,5 +1,7 @@
 """Logique pure de l'app : durées, (plus tard) planification et config."""
 import re
+import time
+from dataclasses import dataclass
 
 DUREE_MIN = 0.1
 
@@ -49,3 +51,93 @@ def pas_appuis(n, sens):
     if sens > 0:
         return n + (1 if n < 100 else 10)
     return max(1, n - 1 if n <= 100 else max(100, n - 10))
+
+
+@dataclass
+class Action:
+    type: str  # "touche" | "clic"
+    valeur: str  # nom pydirectinput, ou "left"/"right"/"middle"
+    libelle: str
+    intervalle: float
+    decalage: float = 0.0
+    actif: bool = True
+
+
+@dataclass
+class ArretAuto:
+    duree_actif: bool = False
+    duree: float = 3600.0
+    appuis_actif: bool = False
+    appuis: int = 100
+
+
+class Planificateur:
+    """Moteur sans thread : l'appelant appelle tick() régulièrement (sous verrou)."""
+
+    def __init__(self, actions, arret, envoyer, horloge=time.monotonic):
+        self.actions, self.arret, self.envoyer, self.horloge = actions, arret, envoyer, horloge
+        self.etat, self.nb_appuis = "pret", 0
+        self._prochain = {}  # indice -> instant du prochain envoi (actions actives seulement)
+        self._debut = self._t_pause = self._fin = 0.0
+        self._cumul_pause = 0.0
+
+    def demarrer(self):
+        if self.etat != "pret":
+            return
+        self._debut = t0 = self.horloge()
+        self._cumul_pause, self._fin, self.nb_appuis = 0.0, 0.0, 0
+        self._prochain = {i: t0 + a.decalage for i, a in enumerate(self.actions) if a.actif}
+        self.etat = "en_cours"
+
+    def pause(self):
+        if self.etat == "en_cours":
+            self._t_pause, self.etat = self.horloge(), "pause"
+
+    def reprendre(self, modifiees=frozenset()):
+        if self.etat != "pause":
+            return
+        now = self.horloge()
+        d = now - self._t_pause
+        self._cumul_pause += d
+        suivant = {}
+        for i, a in enumerate(self.actions):
+            if not a.actif:
+                continue
+            if i in modifiees:
+                suivant[i] = now + (a.intervalle if i in self._prochain else a.decalage)
+            elif i in self._prochain:
+                suivant[i] = self._prochain[i] + d
+        self._prochain, self.etat = suivant, "en_cours"
+
+    def arreter(self):
+        if self.etat != "pret":
+            self._fin = self.ecoule()
+            self.etat = "pret"
+
+    def ecoule(self):
+        if self.etat == "pret":
+            return self._fin
+        ref = self._t_pause if self.etat == "pause" else self.horloge()
+        return ref - self._debut - self._cumul_pause
+
+    def restant(self, i):
+        if self.etat == "pret" or i not in self._prochain or not self.actions[i].actif:
+            return None
+        ref = self._t_pause if self.etat == "pause" else self.horloge()
+        return max(0.0, self._prochain[i] - ref)
+
+    def tick(self):
+        if self.etat != "en_cours":
+            return
+        if self.arret.duree_actif and self.ecoule() >= self.arret.duree:
+            return self.arreter()
+        now = self.horloge()
+        for i, a in enumerate(self.actions):
+            if not a.actif or i not in self._prochain or now < self._prochain[i]:
+                continue
+            self.envoyer(a)
+            self.nb_appuis += 1
+            suivant = self._prochain[i] + a.intervalle
+            self._prochain[i] = suivant if suivant > now else now + a.intervalle
+            if self.arret.appuis_actif and self.nb_appuis >= self.arret.appuis:
+                return self.arreter()
