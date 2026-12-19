@@ -1,5 +1,6 @@
 """Auto Key Presser : la fenêtre (CustomTkinter). Toute la logique est dans moteur.py."""
 import math
+import queue
 import re
 import threading
 import time
@@ -7,6 +8,7 @@ import time
 import customtkinter as ctk
 import keyboard
 import pydirectinput
+from PIL import Image, ImageDraw, ImageFont
 
 from moteur import (TOUCHES_RESERVEES, Action, Planificateur, charger_config, chemin_config,
                     format_duree, parse_duree, pas_appuis, pas_duree, sauver_config, touche_pydirectinput)
@@ -24,7 +26,7 @@ CLICS = {"Clic gauche": "left", "Clic droit": "right", "Clic milieu": "middle"}
 ETENDUES = {"up": "up", "down": "down", "left": "left", "right": "right", "home": "home", "end": "end",
             "insert": "insert", "delete": "delete", "page up": "pageup", "page down": "pagedown",
             "print screen": "printscreen", "right ctrl": "ctrlright", "right alt": "altright", "alt gr": "altright"}
-LIGNES_VISIBLES, HAUTEUR_LIGNE = 4, 76
+LIGNES_VISIBLES, HAUTEUR_LIGNE, LARGEUR_TOUCHE = 4, 76, 104
 
 
 def envoyer(action):
@@ -37,6 +39,18 @@ def envoyer(action):
             time.sleep(0.1)
         finally:  # jamais de touche restée enfoncée dans le jeu
             pydirectinput.keyUp(action.valeur)
+
+
+def emoji(car, taille=18):
+    """Emoji en couleur (police Segoe UI Emoji) : Tk seul ne sait les afficher qu'en noir et blanc."""
+    try:
+        police = ImageFont.truetype("seguiemj.ttf", 109)
+    except OSError:  # police absente : bouton sans icône
+        return None
+    img = Image.new("RGBA", (160, 160))
+    ImageDraw.Draw(img).text((10, 10), car, font=police, embedded_color=True)
+    img = img.crop(img.getbbox())
+    return ctk.CTkImage(img, size=(round(taille * img.width / img.height), taille))
 
 
 def libelle_touche(nom):
@@ -122,15 +136,20 @@ class App(ctk.CTk):
         self.chemin = chemin_config()
         self.actions, self.arret = charger_config(self.chemin)
         self.verrou = threading.Lock()
-        self.plan = Planificateur(self.actions, self.arret, envoyer)
+        self.envois = queue.Queue()  # envoyés par un thread à part : tick() ne garde pas le verrou 0,1 s par touche
+        self.plan = Planificateur(self.actions, self.arret, self.envois.put)
         self.modifiees = set()  # indices édités pendant la pause
         self.lignes, self.capture, self.decompte = [], None, None
         self.message, self.message_fin = "", None
         self._etat_prec, self._mode = "pret", None
+        self.compact, self.mini, self.mini_lignes = False, None, []
+        self.images = {k: emoji(e) for k, e in (("play", "▶️"), ("pause", "⏸️"), ("stop", "⏹️"), ("pin", "📌"),
+                                                ("clavier", "⌨️"), ("souris", "🖱️"))}
 
         self._construire()
         self.vivant = True
         threading.Thread(target=self._boucle, daemon=True).start()
+        threading.Thread(target=self._expedier, daemon=True).start()
         keyboard.add_hotkey("f6", lambda: self._depuis_thread(self._f6))
         keyboard.add_hotkey("f7", lambda: self._depuis_thread(self._stop))
         self.protocol("WM_DELETE_WINDOW", self.fermer)
@@ -142,7 +161,14 @@ class App(ctk.CTk):
                      height=18).pack(fill="x", pady=(10, 4))
 
     def _construire(self):
-        pad = ctk.CTkFrame(self, fg_color="transparent")
+        self.tete = ctk.CTkFrame(self, fg_color="transparent")
+        self.tete.pack(fill="x", padx=14, pady=(10, 0))
+        ctk.CTkLabel(self.tete, text="Auto Key Presser", text_color=TEXTE,
+                     font=ctk.CTkFont(size=18, weight="bold")).pack(side="left")
+        self.b_pin = ctk.CTkButton(self.tete, text="", image=self.images["pin"], width=34, height=34, corner_radius=10,
+                                   fg_color="transparent", hover_color=CARTE, command=self._basculer_compact)
+        self.b_pin.pack(side="right")
+        self.pad = pad = ctk.CTkFrame(self, fg_color="transparent")
         pad.pack(fill="both", expand=True, padx=14, pady=(4, 14))
         self._titre(pad, "Actions")
         self.liste = ctk.CTkScrollableFrame(pad, fg_color="transparent", width=352,
@@ -152,8 +178,10 @@ class App(ctk.CTk):
         ajout.pack(fill="x", pady=(6, 0))
         style = dict(fg_color="transparent", border_width=1, border_color=BORD, text_color=GRIS, hover_color=CARTE,
                      height=34, corner_radius=10)
-        self.b_touche = ctk.CTkButton(ajout, text="+ Touche clavier", command=self._ajouter_touche, **style)
-        self.b_clic = ctk.CTkButton(ajout, text="+ Clic souris", command=self._ajouter_clic, **style)
+        self.b_touche = ctk.CTkButton(ajout, text=" Touche clavier", image=self.images["clavier"],
+                                      command=self._ajouter_touche, **style)
+        self.b_clic = ctk.CTkButton(ajout, text=" Clic souris", image=self.images["souris"],
+                                    command=self._ajouter_clic, **style)
         self.b_touche.pack(side="left", expand=True, fill="x", padx=(0, 3))
         self.b_clic.pack(side="left", expand=True, fill="x", padx=(3, 0))
 
@@ -169,15 +197,15 @@ class App(ctk.CTk):
         boutons = ctk.CTkFrame(pad, fg_color="transparent")
         boutons.pack(fill="x", pady=(16, 0))
         gras = ctk.CTkFont(size=14, weight="bold")
-        self.b_go = ctk.CTkButton(boutons, text="▶ Démarrer", command=self._basculer, fg_color=VERT,
+        self.b_go = ctk.CTkButton(boutons, text=" Démarrer", image=self.images["play"], command=self._basculer, fg_color=VERT,
                                   hover_color="#27b463", text_color=VERT_FONCE, height=42, corner_radius=10, font=gras)
-        self.b_stop = ctk.CTkButton(boutons, text="■ Stop", command=self._stop, fg_color=ROUGE_FOND,
+        self.b_stop = ctk.CTkButton(boutons, text=" Stop", image=self.images["stop"], command=self._stop, fg_color=ROUGE_FOND,
                                     hover_color="#4a2a31", text_color=ROUGE, text_color_disabled="#7a4a52",
                                     height=42, corner_radius=10, font=gras)
         self.b_go.pack(side="left", expand=True, fill="x", padx=(0, 3))
         self.b_stop.pack(side="left", expand=True, fill="x", padx=(3, 0))
 
-        barre = ctk.CTkFrame(self, fg_color=BARRE, corner_radius=0, height=30)
+        self.barre = barre = ctk.CTkFrame(self, fg_color=BARRE, corner_radius=0, height=30)
         barre.pack(fill="x", side="bottom")
         petit = ctk.CTkFont(size=11)
         self.point = ctk.CTkLabel(barre, text="●", text_color=GRIS, font=petit, width=10)
@@ -186,7 +214,7 @@ class App(ctk.CTk):
         self.statut.pack(side="left", fill="x", expand=True)
         self.aide = ctk.CTkLabel(barre, text="", text_color=GRIS, font=petit)
         self.aide.pack(side="right", padx=12)
-        barre.pack_configure(before=pad)  # la barre d'état reste en bas même si la fenêtre change de hauteur
+        barre.pack_configure(before=self.tete)  # la barre d'état reste en bas même si la fenêtre change de hauteur
         self._construire_lignes()
 
     def _ligne_arret(self, master, cle_actif, cle_val, ecrire, lire, pas, suite):
@@ -203,6 +231,49 @@ class App(ctk.CTk):
         ctk.CTkLabel(carte, text=suite, text_color=GRIS, font=ctk.CTkFont(size=11)).pack(side="left", padx=6)
         return sw, champ
 
+    # ---------- toujours visible (vue compacte) ----------
+    def _basculer_compact(self):
+        self.compact = not self.compact
+        if self.compact:
+            self._valider_champs()
+            self.pad.pack_forget()
+            self.mini = self._construire_mini()
+            self.mini.pack(fill="both", expand=True, padx=14, pady=(6, 12), after=self.tete)
+        else:
+            self.mini.destroy()
+            self.mini, self.mini_lignes = None, []
+            self.pad.pack(fill="both", expand=True, padx=14, pady=(4, 14), after=self.tete)
+        self.attributes("-topmost", self.compact)
+        self.b_pin.configure(fg_color=BLEU if self.compact else "transparent", hover_color=BLEU if self.compact else CARTE)
+        self._appliquer_etat(force=True)
+
+    def _construire_mini(self):
+        """Vue compacte : seulement les touches actives, leur compte à rebours et les boutons."""
+        f = ctk.CTkFrame(self, fg_color="transparent")
+        self.mini_lignes = []
+        for i, a in enumerate(self.actions):
+            if not a.actif:
+                continue
+            carte = ctk.CTkFrame(f, fg_color=CARTE, corner_radius=10)
+            ctk.CTkLabel(carte, text=a.libelle, text_color=TEXTE, anchor="w",
+                         font=ctk.CTkFont(size=14, weight="bold")).pack(side="left", padx=12, pady=8)
+            dans = ctk.CTkLabel(carte, text="—", text_color=GRIS, font=ctk.CTkFont(size=13))
+            dans.pack(side="right", padx=12)
+            carte.pack(fill="x", pady=(0, 6))
+            self.mini_lignes.append((i, dans))
+        if not self.mini_lignes:
+            ctk.CTkLabel(f, text="Aucune action active", text_color=GRIS).pack(pady=8)
+        boutons = ctk.CTkFrame(f, fg_color="transparent")
+        style = dict(text="", height=38, corner_radius=10)
+        self.m_go = ctk.CTkButton(boutons, image=self.images["play"], command=self._basculer, fg_color=VERT,
+                                  hover_color="#27b463", **style)
+        self.m_stop = ctk.CTkButton(boutons, image=self.images["stop"], command=self._stop, fg_color=ROUGE_FOND,
+                                    hover_color="#4a2a31", **style)
+        self.m_go.pack(side="left", expand=True, fill="x", padx=(0, 3))
+        self.m_stop.pack(side="left", expand=True, fill="x", padx=(3, 0))
+        boutons.pack(fill="x", pady=(4, 0))
+        return f
+
     def _construire_lignes(self):
         self.lignes = [self._ligne(a) for a in self.actions]
         self._appliquer_etat(force=True)
@@ -213,20 +284,21 @@ class App(ctk.CTk):
         i = lambda: next(k for k, l in enumerate(self.lignes) if l is ligne)  # noqa: E731
         petit = ctk.CTkFont(size=11)
         carte = ctk.CTkFrame(self.liste, fg_color=CARTE, corner_radius=10)
-        carte.grid_columnconfigure(4, weight=1)
+        carte.grid_columnconfigure(4, weight=1, minsize=46)  # même largeur de colonnes pour toutes les lignes
         sw = ctk.CTkSwitch(carte, text="", width=36, switch_width=28, switch_height=16, progress_color=BLEU,
                            command=lambda: self._basculer_ligne(i(), sw))
         sw.select() if a.actif else sw.deselect()
         sw.grid(row=0, column=0, padx=(8, 0), pady=8)
         if a.type == "clic":
             libelles = list(CLICS)
-            touche = ctk.CTkOptionMenu(carte, values=libelles, width=74, height=28, fg_color=FOND, button_color=FOND,
+            touche = ctk.CTkOptionMenu(carte, values=libelles, width=LARGEUR_TOUCHE, height=28, dynamic_resizing=False,
+                                       fg_color=FOND, button_color=FOND,
                                        button_hover_color=BORD, corner_radius=10,
                                        font=ctk.CTkFont(size=12, weight="bold"),
                                        command=lambda lib: self._choisir_clic(i(), lib))
             touche.set(a.libelle if a.libelle in CLICS else libelles[0])
         else:
-            touche = ctk.CTkButton(carte, text=a.libelle, width=64, height=28, fg_color=FOND, border_width=1,
+            touche = ctk.CTkButton(carte, text=a.libelle, width=LARGEUR_TOUCHE, height=28, fg_color=FOND, border_width=1,
                                    border_color=BORD, hover_color=BORD, corner_radius=10,
                                    font=ctk.CTkFont(size=13, weight="bold"), command=lambda: self._capturer(i()))
         touche.grid(row=0, column=1, padx=4)
@@ -234,7 +306,7 @@ class App(ctk.CTk):
         intervalle = Champ(carte, a.intervalle, parse_duree, format_duree, pas_duree,
                            lambda v: self._modifier(i(), intervalle=v))
         intervalle.grid(row=0, column=3, padx=4)
-        dans = ctk.CTkLabel(carte, text="—", text_color=TEXTE, font=petit, width=40, justify="right")
+        dans = ctk.CTkLabel(carte, text="—", text_color=TEXTE, font=petit, width=46, justify="right")
         dans.grid(row=0, column=4, sticky="e")
         suppr = ctk.CTkButton(carte, text="✕", width=22, height=22, fg_color="transparent", hover_color=BORD,
                               text_color="#888", command=lambda: self._supprimer(i()))
@@ -394,6 +466,7 @@ class App(ctk.CTk):
         elif etat == "en_cours":
             with self.verrou:
                 self.plan.pause()
+            self._vider_envois()
         else:
             self._valider_champs()
             with self.verrou:
@@ -424,6 +497,7 @@ class App(ctk.CTk):
             self._msg("")
         with self.verrou:
             self.plan.arreter()
+        self._vider_envois()  # Stop : rien ne part après
         self._etat_prec = "pret"  # arrêt manuel : pas de message « Arrêt automatique »
         self._afficher()
 
@@ -436,6 +510,20 @@ class App(ctk.CTk):
             except Exception:  # la boucle doit survivre à un envoi raté (pas d'interface depuis ce thread)
                 pass
             time.sleep(0.02)
+
+    def _expedier(self):
+        while (a := self.envois.get()) is not None:
+            try:
+                envoyer(a)
+            except Exception:  # un envoi raté ne doit pas arrêter les suivants
+                pass
+
+    def _vider_envois(self):
+        while not self.envois.empty():
+            try:
+                self.envois.get_nowait()
+            except queue.Empty:
+                break
 
     def _msg(self, texte, duree=3.0):
         self.message = texte
@@ -456,6 +544,11 @@ class App(ctk.CTk):
             texte = "off" if not a.actif else "—" if r is None else f"dans\n{mmss(math.ceil(r))}"
             if ligne["dans"].cget("text") != texte:
                 ligne["dans"].configure(text=texte)
+        for i, dans in self.mini_lignes:
+            r = restants[i] if i < len(restants) else None
+            texte = "—" if r is None else f"dans {mmss(math.ceil(r))}"
+            if dans.cget("text") != texte:
+                dans.configure(text=texte)
         if self.message and self.message_fin is not None and time.monotonic() > self.message_fin:
             self.message = ""
         nom = {"pret": "Prêt", "en_cours": "En cours", "pause": "En pause"}[etat]
@@ -484,12 +577,19 @@ class App(ctk.CTk):
         for sw, c in self.arret_widgets:
             poser_etat(sw, etat)
             c.activer(champs)
-        texte = {"pret": "▶ Démarrer", "en_cours": "⏸ Pause", "pause": "▶ Reprendre"}[self.plan.etat]
+        texte, img = {"pret": (" Démarrer", "play"), "en_cours": (" Pause", "pause"),
+                      "pause": (" Reprendre", "play")}[self.plan.etat]
         occupe = self.capture is not None or self.decompte is not None
         if self.b_go.cget("text") != texte:
-            self.b_go.configure(text=texte)
+            self.b_go.configure(text=texte, image=self.images[img])
         poser_etat(self.b_go, "disabled" if occupe else "normal")
-        poser_etat(self.b_stop, "normal" if self.plan.etat != "pret" or self.decompte is not None else "disabled")
+        if self.mini is not None:
+            self.m_go.configure(image=self.images[img])
+            poser_etat(self.m_go, "disabled" if occupe else "normal")
+        stop = "normal" if self.plan.etat != "pret" or self.decompte is not None else "disabled"
+        poser_etat(self.b_stop, stop)
+        if self.mini is not None:
+            poser_etat(self.m_stop, stop)
 
     def fermer(self):
         self._valider_champs()  # saisie en cours sans Entrée : la garder
@@ -499,6 +599,8 @@ class App(ctk.CTk):
         with self.verrou:
             self.plan.arreter()
         self.vivant = False
+        self._vider_envois()
+        self.envois.put(None)
         keyboard.unhook_all()
         self._sauver()
         self.destroy()
