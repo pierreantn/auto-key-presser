@@ -1,5 +1,6 @@
 """Logique pure de l'app : durées, (plus tard) planification et config."""
 import json
+import math
 import os
 import re
 import time
@@ -155,11 +156,39 @@ def config_defaut():
     return ([Action("touche", "w", "Z", 240.0, 0.0), Action("touche", "s", "S", 240.0, 120.0)], ArretAuto())
 
 
+def _nombre(x):
+    return isinstance(x, (int, float)) and not isinstance(x, bool) and math.isfinite(x)
+
+
+def _valider(actions, arret):
+    """Lève ValueError si un type ou une plage est invalide (sinon l'app plante plus tard dans la boucle)."""
+    for a in actions:
+        if a.type not in ("touche", "clic") or not isinstance(a.valeur, str) or not isinstance(a.libelle, str):
+            raise ValueError("action invalide")
+        if not _nombre(a.intervalle) or a.intervalle < DUREE_MIN:
+            raise ValueError("intervalle invalide")
+        if not _nombre(a.decalage) or a.decalage < 0:
+            raise ValueError("décalage invalide")
+        if not isinstance(a.actif, bool):
+            raise ValueError("actif invalide")
+    if not isinstance(arret.duree_actif, bool) or not isinstance(arret.appuis_actif, bool):
+        raise ValueError("arrêt invalide")
+    if not _nombre(arret.duree) or arret.duree < DUREE_MIN:
+        raise ValueError("durée d'arrêt invalide")
+    if not isinstance(arret.appuis, int) or isinstance(arret.appuis, bool) or arret.appuis < 1:
+        raise ValueError("nombre d'appuis invalide")
+
+
 def charger_config(chemin):
     try:
         data = json.loads(Path(chemin).read_text(encoding="utf-8"))
-        return [Action(**d) for d in data["actions"]], ArretAuto(**data["arret"])
-    except Exception:  # absente, corrompue ou champ inconnu/manquant : réglages par défaut
+        if not isinstance(data["actions"], list):
+            raise ValueError("actions doit être une liste")
+        actions = [Action(**d) for d in data["actions"]]
+        arret = ArretAuto(**data["arret"])
+        _valider(actions, arret)
+        return actions, arret
+    except Exception:  # absente, corrompue, champ manquant/inconnu ou valeur invalide : réglages par défaut
         return config_defaut()
 
 

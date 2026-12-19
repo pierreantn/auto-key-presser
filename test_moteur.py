@@ -1,6 +1,7 @@
 import json
 import tempfile
 import unittest
+from dataclasses import asdict
 from pathlib import Path
 
 from moteur import (Action, ArretAuto, Planificateur, DUREE_MIN, charger_config, config_defaut, format_duree,
@@ -167,6 +168,35 @@ class TestConfig(unittest.TestCase):
             for contenu in cas:
                 chemin.write_text(contenu, encoding="utf-8")
                 self.assertEqual(charger_config(chemin), config_defaut(), contenu)
+
+    def test_config_valeurs_invalides(self):
+        def modif(sect, cle, val):
+            d = {"actions": [asdict(a) for a in config_defaut()[0]], "arret": asdict(ArretAuto())}
+            if sect == "action":
+                d["actions"][0][cle] = val
+            elif sect == "arret":
+                d["arret"][cle] = val
+            else:  # racine
+                d[cle] = val
+            return json.dumps(d)
+
+        cas = [
+            ("racine", "actions", {}), ("racine", "actions", "texte"),
+            ("action", "type", "autre"), ("action", "valeur", 5), ("action", "libelle", None),
+            ("action", "intervalle", "abc"), ("action", "intervalle", 0), ("action", "intervalle", -5),
+            ("action", "intervalle", None), ("action", "intervalle", True), ("action", "intervalle", float("nan")),
+            ("action", "decalage", "x"), ("action", "decalage", -1), ("action", "decalage", None),
+            ("action", "actif", "oui"),
+            ("arret", "duree", "x"), ("arret", "duree", 0), ("arret", "duree", True),
+            ("arret", "duree_actif", "oui"), ("arret", "appuis", 0), ("arret", "appuis", 2.5),
+            ("arret", "appuis", True), ("arret", "appuis", "x"), ("arret", "appuis_actif", 1),
+        ]
+        with tempfile.TemporaryDirectory() as dossier:
+            chemin = Path(dossier) / "config.json"
+            for sect, cle, val in cas:
+                with self.subTest(sect=sect, cle=cle, val=val):
+                    chemin.write_text(modif(sect, cle, val), encoding="utf-8")
+                    self.assertEqual(charger_config(chemin), config_defaut())
 
     def test_defaut(self):
         actions, arret = config_defaut()
