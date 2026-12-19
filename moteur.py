@@ -10,6 +10,7 @@ from pathlib import Path
 import pydirectinput
 
 DUREE_MIN = 0.1
+DUREE_MAX = 7 * 24 * 3600  # au-delà (ou inf), format_duree et la config JSON cassent
 TOUCHES_RESERVEES = {"f6", "f7"}  # pilotage global (démarrer/pause, stop) : refusées comme touche d'action
 
 _NB = r"(\d+(?:\.\d+)?)"
@@ -23,13 +24,13 @@ _FORMATS = [  # (regex, secondes par groupe)
 
 
 def parse_duree(texte):
-    """Texte -> secondes, ou None si invalide ou < DUREE_MIN."""
+    """Texte -> secondes, ou None si invalide, < DUREE_MIN ou > DUREE_MAX (inf compris)."""
     t = re.sub(r"\s+", "", texte.lower())
     for motif, poids in _FORMATS:
         m = re.fullmatch(motif, t)
         if m:
             s = sum(float(g) * p for g, p in zip(m.groups(), poids) if g)
-            return s if s >= DUREE_MIN else None
+            return s if DUREE_MIN <= s <= DUREE_MAX else None
     return None
 
 

@@ -18,6 +18,11 @@ class TestDurees(unittest.TestCase):
         for txt in ["", "abc", "-5", "0", "0.05", "1:75"]:
             self.assertIsNone(parse_duree(txt), txt)
 
+    def test_parse_trop_grand(self):
+        self.assertIsNone(parse_duree("9" * 400))  # float -> inf
+        self.assertIsNone(parse_duree("200h"))
+        self.assertEqual(parse_duree("168h"), 604800)
+
     def test_format(self):
         for s, txt in [(0.5, "0.5 s"), (30, "30 s"), (120, "2 min"), (150, "2 min 30"),
                        (3600, "1 h"), (5400, "1 h 30")]:

@@ -12,6 +12,7 @@ from moteur import (TOUCHES_RESERVEES, Action, Planificateur, charger_config, ch
                     format_duree, parse_duree, pas_appuis, pas_duree, sauver_config, touche_pydirectinput)
 
 pydirectinput.PAUSE = 0
+pydirectinput.FAILSAFE = False  # souris dans un coin : ne doit pas lever d'exception dans la boucle
 ctk.set_appearance_mode("dark")
 
 FOND, CARTE, BORD, BARRE = "#1e1f24", "#2a2b31", "#3a3b42", "#16171b"
@@ -30,9 +31,11 @@ def envoyer(action):
     if action.type == "clic":
         pydirectinput.click(button=action.valeur)
     else:
-        pydirectinput.keyDown(action.valeur)
-        time.sleep(0.1)
-        pydirectinput.keyUp(action.valeur)
+        try:
+            pydirectinput.keyDown(action.valeur)
+            time.sleep(0.1)
+        finally:  # jamais de touche restée enfoncée dans le jeu
+            pydirectinput.keyUp(action.valeur)
 
 
 def libelle_touche(nom):
@@ -43,7 +46,7 @@ def libelle_touche(nom):
 
 def lire_appuis(texte):
     t = texte.strip()
-    return int(t) if t.isdigit() and int(t) >= 1 else None
+    return int(t) if t.isdecimal() and int(t) >= 1 else None
 
 
 def lire_decalage(texte):
@@ -279,6 +282,7 @@ class App(ctk.CTk):
 
     def _supprimer(self, i):
         if self._editable(structure=True):
+            self._valider_champs()  # ne pas perdre une saisie sans Entrée avant de reconstruire les lignes
             with self.verrou:
                 del self.actions[i]
             self._construire_lignes()
@@ -286,6 +290,7 @@ class App(ctk.CTk):
 
     def _ajouter_clic(self):
         if self._editable(structure=True):
+            self._valider_champs()  # ne pas perdre une saisie sans Entrée avant de reconstruire les lignes
             with self.verrou:
                 self.actions.append(Action("clic", "left", "Clic gauche", 5.0))
             self._construire_lignes()
@@ -293,6 +298,7 @@ class App(ctk.CTk):
 
     def _ajouter_touche(self):
         if self._editable(structure=True):
+            self._valider_champs()  # ne pas perdre une saisie sans Entrée avant de reconstruire les lignes
             with self.verrou:
                 self.actions.append(Action("touche", "", "?", 60.0))
             self._construire_lignes()
@@ -409,8 +415,11 @@ class App(ctk.CTk):
     # ---------- boucle et affichage ----------
     def _boucle(self):
         while self.vivant:
-            with self.verrou:
-                self.plan.tick()
+            try:
+                with self.verrou:
+                    self.plan.tick()
+            except Exception:  # la boucle doit survivre à un envoi raté (pas d'interface depuis ce thread)
+                pass
             time.sleep(0.02)
 
     def _msg(self, texte, duree=3.0):
@@ -466,6 +475,7 @@ class App(ctk.CTk):
         self.b_stop.configure(state="normal" if self.plan.etat != "pret" or self.decompte is not None else "disabled")
 
     def fermer(self):
+        self._valider_champs()  # saisie en cours sans Entrée : la garder
         self.after_cancel(self._minuteur)
         if self.decompte is not None:
             self.after_cancel(self.decompte)
