@@ -3,6 +3,7 @@ import json
 import math
 import os
 import re
+import stat
 import time
 from dataclasses import asdict, dataclass
 from pathlib import Path
@@ -11,6 +12,7 @@ import pydirectinput
 
 DUREE_MIN = 0.1
 DUREE_MAX = 7 * 24 * 3600  # au-delà (ou inf), format_duree et la config JSON cassent
+BOUTONS = ("left", "right", "middle")
 TOUCHES_RESERVEES = {"f6", "f7"}  # pilotage global (démarrer/pause, stop) : refusées comme touche d'action
 
 _NB = r"(\d+(?:\.\d+)?)"
@@ -187,12 +189,19 @@ def _valider(actions, arret):
     for a in actions:
         if a.type not in ("touche", "clic") or not isinstance(a.valeur, str) or not isinstance(a.libelle, str):
             raise ValueError("action invalide")
+        # l'app tourne en admin et le fichier est modifiable sans droits : seulement ce que l'interface produit
+        if a.type == "clic" and a.valeur not in BOUTONS:
+            raise ValueError("bouton invalide")
+        if a.type == "touche" and (a.valeur not in pydirectinput.KEYBOARD_MAPPING or a.valeur in TOUCHES_RESERVEES):
+            raise ValueError("touche invalide")
         if not _nombre(a.intervalle) or a.intervalle < DUREE_MIN:
             raise ValueError("intervalle invalide")
         if not _nombre(a.decalage) or a.decalage < 0:
             raise ValueError("décalage invalide")
         if not isinstance(a.actif, bool):
             raise ValueError("actif invalide")
+    if len({a.decalage for a in actions}) > 1:  # délai commun : sinon une suite de touches programmée serait possible
+        raise ValueError("délais de départ différents")
     if not isinstance(arret.duree_actif, bool) or not isinstance(arret.appuis_actif, bool):
         raise ValueError("arrêt invalide")
     if not _nombre(arret.duree) or arret.duree < DUREE_MIN:
@@ -201,8 +210,20 @@ def _valider(actions, arret):
         raise ValueError("nombre d'appuis invalide")
 
 
+def _raccourci(chemin):
+    """Vrai si le chemin est un lien ou une jonction (un programme sans droits pourrait rediriger l'app admin)."""
+    try:
+        st = os.lstat(chemin)
+    except FileNotFoundError:
+        return False
+    return stat.S_ISLNK(st.st_mode) or bool(getattr(st, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT)
+
+
 def charger_config(chemin):
     try:
+        chemin = Path(chemin)
+        if _raccourci(chemin.parent) or _raccourci(chemin):
+            raise ValueError("dossier ou fichier redirigé")
         data = json.loads(Path(chemin).read_text(encoding="utf-8"))
         if not isinstance(data["actions"], list):
             raise ValueError("actions doit être une liste")
@@ -217,7 +238,11 @@ def charger_config(chemin):
 def sauver_config(chemin, actions, arret):
     chemin = Path(chemin)
     chemin.parent.mkdir(parents=True, exist_ok=True)
+    if _raccourci(chemin.parent):  # dossier redirigé ailleurs : on n'écrit pas (les réglages ne sont pas gardés)
+        return
     data = {"actions": [asdict(a) for a in actions], "arret": asdict(arret)}
     tmp = chemin.with_name(chemin.name + ".tmp")  # écriture atomique : pas de config à moitié écrite
-    tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+    tmp.unlink(missing_ok=True)  # un .tmp déjà là peut être un lien vers un autre fichier : on en crée un neuf
+    with open(tmp, "x", encoding="utf-8") as f:
+        f.write(json.dumps(data, ensure_ascii=False, indent=2))
     os.replace(tmp, chemin)

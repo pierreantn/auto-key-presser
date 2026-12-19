@@ -1,4 +1,6 @@
+import _winapi
 import json
+import os
 import tempfile
 import unittest
 from dataclasses import asdict
@@ -185,7 +187,7 @@ class TestTouches(unittest.TestCase):
 
 class TestConfig(unittest.TestCase):
     def test_aller_retour(self):
-        actions = [A("Z", 60, 5), Action("clic", "left", "Clic G", 2.5, 1.0, False)]
+        actions = [A("Z", 60, 5), Action("clic", "left", "Clic G", 2.5, 5.0, False)]
         arret = ArretAuto(duree_actif=True, duree=90.0, appuis_actif=True, appuis=7)
         with tempfile.TemporaryDirectory() as dossier:
             chemin = Path(dossier) / "sous" / "config.json"  # dossier parent inexistant
@@ -222,7 +224,7 @@ class TestConfig(unittest.TestCase):
             ("action", "intervalle", "abc"), ("action", "intervalle", 0), ("action", "intervalle", -5),
             ("action", "intervalle", None), ("action", "intervalle", True), ("action", "intervalle", float("nan")),
             ("action", "decalage", "x"), ("action", "decalage", -1), ("action", "decalage", None),
-            ("action", "actif", "oui"),
+            ("action", "actif", "oui"), ("action", "valeur", "inconnue"), ("action", "valeur", "f6"),
             ("arret", "duree", "x"), ("arret", "duree", 0), ("arret", "duree", True),
             ("arret", "duree_actif", "oui"), ("arret", "appuis", 0), ("arret", "appuis", 2.5),
             ("arret", "appuis", True), ("arret", "appuis", "x"), ("arret", "appuis_actif", 1),
@@ -233,6 +235,43 @@ class TestConfig(unittest.TestCase):
                 with self.subTest(sect=sect, cle=cle, val=val):
                     chemin.write_text(modif(sect, cle, val), encoding="utf-8")
                     self.assertEqual(charger_config(chemin), config_defaut())
+
+    def test_config_piegee(self):  # chargée par une app admin : rien d'autre que ce que l'interface sait produire
+        cas = [
+            [Action("clic", "x", "Clic", 1.0)],
+            [Action("touche", "rm -rf", "X", 1.0)],
+            [A("Z", 1, 0.0), A("S", 1, 0.5)],  # délais de départ différents : suite de touches programmée
+        ]
+        with tempfile.TemporaryDirectory() as dossier:
+            chemin = Path(dossier) / "config.json"
+            for actions in cas:
+                with self.subTest(actions=actions):
+                    chemin.write_text(json.dumps({"actions": [asdict(a) for a in actions],
+                                                  "arret": asdict(ArretAuto())}), encoding="utf-8")
+                    self.assertEqual(charger_config(chemin), config_defaut())
+
+    @unittest.skipUnless(hasattr(_winapi, "CreateJunction"), "Windows seulement")
+    def test_dossier_jonction(self):  # dossier remplacé par une jonction vers un autre dossier : ni lu ni écrit
+        with tempfile.TemporaryDirectory() as dossier:
+            cible, lien = Path(dossier) / "cible", Path(dossier) / "AutoKeyPresser"
+            cible.mkdir()
+            _winapi.CreateJunction(str(cible), str(lien))
+            sauver_config(cible / "config.json", [A("S", 9)], ArretAuto())
+            self.assertEqual(charger_config(lien / "config.json"), config_defaut())
+            sauver_config(lien / "config.json", [A("Q", 3)], ArretAuto())
+            self.assertEqual(charger_config(cible / "config.json")[0], [A("S", 9)])  # pas écrasé
+
+    def test_tmp_preexistant(self):  # un .tmp déjà là (ex. lien vers un autre fichier) n'est pas écrit à travers
+        with tempfile.TemporaryDirectory() as dossier:
+            chemin, autre = Path(dossier) / "config.json", Path(dossier) / "autre.txt"
+            autre.write_text("intact", encoding="utf-8")
+            try:
+                os.link(autre, chemin.with_name("config.json.tmp"))
+            except OSError:
+                self.skipTest("liens physiques indisponibles")
+            sauver_config(chemin, [A("S", 9)], ArretAuto())
+            self.assertEqual(autre.read_text(encoding="utf-8"), "intact")
+            self.assertEqual(charger_config(chemin)[0], [A("S", 9)])
 
     def test_defaut(self):
         actions, arret = config_defaut()
