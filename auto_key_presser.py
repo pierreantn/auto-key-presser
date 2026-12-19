@@ -26,7 +26,7 @@ CLICS = {"Clic gauche": "left", "Clic droit": "right", "Clic milieu": "middle"}
 ETENDUES = {"up": "up", "down": "down", "left": "left", "right": "right", "home": "home", "end": "end",
             "insert": "insert", "delete": "delete", "page up": "pageup", "page down": "pagedown",
             "print screen": "printscreen", "right ctrl": "ctrlright", "right alt": "altright", "alt gr": "altright"}
-LIGNES_VISIBLES, HAUTEUR_LIGNE, LARGEUR_TOUCHE = 5, 52, 104
+LIGNES_VISIBLES, HAUTEUR_LIGNE, LARGEUR_TOUCHE = 5, 52, 96
 
 
 def envoyer(action):
@@ -41,14 +41,18 @@ def envoyer(action):
             pydirectinput.keyUp(action.valeur)
 
 
-def emoji(car, taille=18):
-    """Emoji en couleur (police Segoe UI Emoji) : Tk seul ne sait les afficher qu'en noir et blanc."""
-    try:
-        police = ImageFont.truetype("seguiemj.ttf", 109)
-    except OSError:  # police absente : bouton sans icône
+def icone(car, couleur, taille=16):
+    """Icône de la police Segoe Fluent Icons (celle de la Calculatrice), dessinée dans la couleur du texte."""
+    for fichier in ("SegoeIcons.ttf", "segmdl2.ttf"):  # Windows 11, puis Windows 10
+        try:
+            police = ImageFont.truetype(fichier, 96)
+            break
+        except OSError:
+            continue
+    else:  # aucune police d'icônes : bouton sans icône
         return None
-    img = Image.new("RGBA", (160, 160))
-    ImageDraw.Draw(img).text((10, 10), car, font=police, embedded_color=True)
+    img = Image.new("RGBA", (130, 130))
+    ImageDraw.Draw(img).text((10, 10), car, font=police, fill=couleur)
     img = img.crop(img.getbbox())
     return ctk.CTkImage(img, size=(round(taille * img.width / img.height), taille))
 
@@ -147,8 +151,10 @@ class App(ctk.CTk):
         self.message, self.message_fin = "", None
         self._etat_prec, self._mode = "pret", None
         self.compact, self.mini, self.mini_lignes = False, None, []
-        self.images = {k: emoji(e) for k, e in (("play", "▶️"), ("pause", "⏸️"), ("stop", "⏹️"), ("pin", "📌"),
-                                                ("clavier", "⌨️"), ("souris", "🖱️"))}
+        self.images = {k: icone(c, coul, t) for k, c, coul, t in (
+            ("play", "\uE768", VERT_FONCE, 15), ("pause", "\uE769", VERT_FONCE, 15), ("stop", "\uE71A", ROUGE, 15),
+            ("pin", "\uE718", TEXTE, 16), ("unpin", "\uE77A", TEXTE, 16),
+            ("clavier", "\uE765", GRIS, 14), ("souris", "\uE962", GRIS, 15))}
 
         self._construire()
         self.vivant = True
@@ -175,16 +181,16 @@ class App(ctk.CTk):
         self.pad = pad = ctk.CTkFrame(self, fg_color="transparent")
         pad.pack(fill="both", expand=True, padx=14, pady=(4, 14))
         self._titre(pad, "Actions")
-        self.liste = ctk.CTkScrollableFrame(pad, fg_color="transparent", width=352,
+        self.liste = ctk.CTkScrollableFrame(pad, fg_color="transparent", width=384,
                                             height=LIGNES_VISIBLES * HAUTEUR_LIGNE)  # hauteur fixe : redimensionner la fenêtre fait tout redessiner
         self.liste.pack(fill="both", expand=True)
         ajout = ctk.CTkFrame(pad, fg_color="transparent")
         ajout.pack(fill="x", pady=(6, 0))
         style = dict(fg_color="transparent", border_width=1, border_color=BORD, text_color=GRIS, hover_color=CARTE,
                      height=34, corner_radius=10)
-        self.b_touche = ctk.CTkButton(ajout, text=" Touche clavier", image=self.images["clavier"],
+        self.b_touche = ctk.CTkButton(ajout, text="  Touche clavier", image=self.images["clavier"],
                                       command=self._ajouter_touche, **style)
-        self.b_clic = ctk.CTkButton(ajout, text=" Clic souris", image=self.images["souris"],
+        self.b_clic = ctk.CTkButton(ajout, text="  Clic souris", image=self.images["souris"],
                                     command=self._ajouter_clic, **style)
         self.b_touche.pack(side="left", expand=True, fill="x", padx=(0, 3))
         self.b_clic.pack(side="left", expand=True, fill="x", padx=(3, 0))
@@ -208,9 +214,9 @@ class App(ctk.CTk):
         boutons = ctk.CTkFrame(pad, fg_color="transparent")
         boutons.pack(fill="x", pady=(16, 0))
         gras = ctk.CTkFont(size=14, weight="bold")
-        self.b_go = ctk.CTkButton(boutons, text=" Démarrer", image=self.images["play"], command=self._basculer, fg_color=VERT,
+        self.b_go = ctk.CTkButton(boutons, text="  Démarrer", image=self.images["play"], command=self._basculer, fg_color=VERT,
                                   hover_color="#27b463", text_color=VERT_FONCE, height=42, corner_radius=10, font=gras)
-        self.b_stop = ctk.CTkButton(boutons, text=" Stop", image=self.images["stop"], command=self._stop, fg_color=ROUGE_FOND,
+        self.b_stop = ctk.CTkButton(boutons, text="  Stop", image=self.images["stop"], command=self._stop, fg_color=ROUGE_FOND,
                                     hover_color="#4a2a31", text_color=ROUGE, text_color_disabled="#7a4a52",
                                     height=42, corner_radius=10, font=gras)
         self.b_go.pack(side="left", expand=True, fill="x", padx=(0, 3))
@@ -255,7 +261,7 @@ class App(ctk.CTk):
             self.mini, self.mini_lignes = None, []
             self.pad.pack(fill="both", expand=True, padx=14, pady=(4, 14), after=self.tete)
         self.attributes("-topmost", self.compact)
-        self.b_pin.configure(fg_color=BLEU if self.compact else "transparent", hover_color=BLEU if self.compact else CARTE)
+        self.b_pin.configure(image=self.images["unpin" if self.compact else "pin"])
         self._appliquer_etat(force=True)
 
     def _construire_mini(self):
@@ -582,7 +588,10 @@ class App(ctk.CTk):
         if mode == self._mode and not force:
             return
         self._mode = mode
-        champs, structure = self._editable(), self._editable(structure=True)
+        # pendant une capture ou le décompte, on ne grise pas tout (sinon toute la fenêtre clignote) :
+        # les rappels vérifient déjà _editable() et ignorent les clics
+        champs = self.plan.etat in ("pret", "pause")
+        structure = self.plan.etat == "pret"
         etat = "normal" if champs else "disabled"
         for i, ligne in enumerate(self.lignes):
             poser_etat(ligne["switch"], etat)
@@ -597,8 +606,8 @@ class App(ctk.CTk):
             poser_etat(sw, etat)
             c.activer(champs)
         self.champ_decalage.activer(champs)
-        texte, img = {"pret": (" Démarrer", "play"), "en_cours": (" Pause", "pause"),
-                      "pause": (" Reprendre", "play")}[self.plan.etat]
+        texte, img = {"pret": ("  Démarrer", "play"), "en_cours": ("  Pause", "pause"),
+                      "pause": ("  Reprendre", "play")}[self.plan.etat]
         occupe = self.capture is not None or self.decompte is not None
         if self.b_go.cget("text") != texte:
             self.b_go.configure(text=texte, image=self.images[img])
