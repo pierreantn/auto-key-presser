@@ -22,10 +22,6 @@ FOND, CARTE, BORD, BARRE = "#1e1f24", "#2a2b31", "#3a3b42", "#16171b"
 TEXTE, GRIS, BLEU = "#e8e8ec", "#8a8b93", "#4f7cff"
 VERT, VERT_FONCE, ROUGE, ROUGE_FOND, ORANGE = "#2ecc71", "#0d2416", "#ff7a8a", "#3a2328", "#f0a030"
 CLICS = {"Clic gauche": "left", "Clic droit": "right", "Clic milieu": "middle"}
-# touches étendues (lib keyboard) -> nom pydirectinput ; la lib ne donne pas le drapeau « étendue »
-ETENDUES = {"up": "up", "down": "down", "left": "left", "right": "right", "home": "home", "end": "end",
-            "insert": "insert", "delete": "delete", "page up": "pageup", "page down": "pagedown",
-            "print screen": "printscreen", "right ctrl": "ctrlright", "right alt": "altright", "alt gr": "altright"}
 LIGNES_VISIBLES, HAUTEUR_LIGNE, LARGEUR_TOUCHE = 5, 52, 96
 
 
@@ -116,7 +112,10 @@ class Champ(ctk.CTkFrame):
         self.entree.configure(state=etat)
 
     def valider(self, _=None):
-        v = self.lire(self.entree.get())
+        texte = self.entree.get()
+        if texte == self.ecrire(self.valeur):
+            return  # pas modifié : relire l'affichage arrondi changerait la valeur
+        v = self.lire(texte)
         if v is None or v == self.valeur:
             self._afficher()  # saisie invalide : on revient à l'ancienne valeur
         else:
@@ -160,10 +159,23 @@ class App(ctk.CTk):
         self.vivant = True
         threading.Thread(target=self._boucle, daemon=True).start()
         threading.Thread(target=self._expedier, daemon=True).start()
-        keyboard.add_hotkey("f6", lambda: self._depuis_thread(self._f6))
-        keyboard.add_hotkey("f7", lambda: self._depuis_thread(self._stop))
+        self._raccourci("f6", self._f6)
+        self._raccourci("f7", self._stop)
         self.protocol("WM_DELETE_WINDOW", self.fermer)
         self._rafraichir()
+
+    def _raccourci(self, touche, action):
+        """Pas add_hotkey : il ignore F6/F7 dès qu'une autre touche est enfoncée, même par l'app elle-même."""
+        tenue = False
+
+        def rappel(ev):
+            nonlocal tenue
+            appui = ev.event_type == keyboard.KEY_DOWN
+            if appui and not tenue:  # garder la touche enfoncée répète KEY_DOWN : un seul déclenchement
+                self._depuis_thread(action)
+            tenue = appui
+
+        keyboard.hook_key(touche, rappel)
 
     # ---------- construction ----------
     def _titre(self, master, texte):
@@ -250,6 +262,8 @@ class App(ctk.CTk):
 
     # ---------- toujours visible (vue compacte) ----------
     def _basculer_compact(self):
+        if self.capture is not None:  # la ligne en cours peut encore changer ou disparaître
+            return
         self.compact = not self.compact
         if self.compact:
             self._valider_champs()
@@ -260,6 +274,7 @@ class App(ctk.CTk):
             self.mini.destroy()
             self.mini, self.mini_lignes = None, []
             self.pad.pack(fill="both", expand=True, padx=14, pady=(4, 14), after=self.tete)
+        self.wm_geometry("")  # reprend la taille du contenu, même si la fenêtre a été redimensionnée
         self.attributes("-topmost", self.compact)
         self.b_pin.configure(image=self.images["unpin" if self.compact else "pin"])
         self._appliquer_etat(force=True)
@@ -367,10 +382,8 @@ class App(ctk.CTk):
             return False
         with self.verrou:
             self.decalage = v
-            for i, a in enumerate(self.actions):
+            for a in self.actions:
                 a.decalage = v
-                if self.plan.etat == "pause":
-                    self.modifiees.add(i)
         self._sauver()
         return True
 
@@ -439,8 +452,7 @@ class App(ctk.CTk):
         if nom in TOUCHES_RESERVEES:
             self._msg("F6 et F7 sont réservées au pilotage")
         elif nom not in ("esc", "escape"):
-            etendue = ev.is_keypad is False and nom in ETENDUES
-            valeur = touche_pydirectinput(ev.scan_code, ETENDUES.get(nom, nom), etendue, bool(ev.is_keypad))
+            valeur = touche_pydirectinput(ev.scan_code, nom, bool(ev.is_keypad))
             if valeur is None:
                 self._msg("Touche non prise en charge")
             else:
@@ -456,7 +468,10 @@ class App(ctk.CTk):
             self._appliquer_etat(force=True)
 
     def _sauver(self):
-        sauver_config(self.chemin, [a for a in self.actions if a.valeur], self.arret)
+        try:
+            sauver_config(self.chemin, [a for a in self.actions if a.valeur], self.arret)
+        except OSError:  # fichier verrouillé, disque plein... : ne doit pas bloquer l'app ni sa fermeture
+            self._msg("Réglages non enregistrés")
 
     # ---------- démarrage / pause / stop ----------
     def _depuis_thread(self, f):
@@ -530,8 +545,9 @@ class App(ctk.CTk):
     def _boucle(self):
         while self.vivant:
             try:
-                with self.verrou:
-                    self.plan.tick()
+                if self.envois.empty():  # intervalles trop courts pour tout envoyer : ralentir, pas accumuler
+                    with self.verrou:
+                        self.plan.tick()
             except Exception:  # la boucle doit survivre à un envoi raté (pas d'interface depuis ce thread)
                 pass
             time.sleep(0.02)

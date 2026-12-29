@@ -6,7 +6,7 @@ import unittest
 from dataclasses import asdict
 from pathlib import Path
 
-from moteur import (Action, ArretAuto, Planificateur, DUREE_MIN, charger_config, config_defaut, format_duree,
+from moteur import (Action, ArretAuto, Planificateur, DUREE_MAX, DUREE_MIN, charger_config, config_defaut, format_duree,
                     parse_duree, pas_appuis, pas_duree, sauver_config, touche_pydirectinput)
 
 
@@ -15,6 +15,12 @@ class TestDurees(unittest.TestCase):
         for txt, s in [("30", 30), ("30s", 30), ("2m", 120), ("2 min", 120), ("1:30", 90),
                        ("1h30", 5400), ("1:00:00", 3600), ("0.5", 0.5), ("0,5", 0.5), ("1,5m", 90), (" 2 MIN ", 120)]:
             self.assertEqual(parse_duree(txt), s, txt)
+
+    def test_affichage_relisible(self):  # ce que l'app affiche doit pouvoir être modifié puis relu
+        for s in (0.5, 30, 60, 90, 100, 3600, 5400, 5445, 7205, DUREE_MAX):
+            self.assertEqual(parse_duree(format_duree(s)), s)
+        self.assertEqual(parse_duree("1 min 40"), 100)
+        self.assertEqual(pas_duree(DUREE_MAX, 1), DUREE_MAX)
 
     def test_parse_invalide(self):
         for txt in ["", "abc", "-5", "0", "0.05", "1:75"]:
@@ -156,33 +162,36 @@ class TestPlanificateur(unittest.TestCase):
 
 class TestTouches(unittest.TestCase):
     def test_scan_azerty(self):  # Z physique sur AZERTY = scan 17 = 'w' de pydirectinput
-        self.assertEqual(touche_pydirectinput(17, "z", False), "w")
+        self.assertEqual(touche_pydirectinput(17, "z"), "w")
 
     def test_scan_qwerty(self):
-        self.assertEqual(touche_pydirectinput(31, "s", False), "s")
+        self.assertEqual(touche_pydirectinput(31, "s"), "s")
 
     def test_espace(self):
-        self.assertEqual(touche_pydirectinput(57, "space", False), "space")
+        self.assertEqual(touche_pydirectinput(57, "space"), "space")
 
     def test_fleche(self):
-        self.assertEqual(touche_pydirectinput(72, "up", True), "up")
+        for code, noms, attendu in ((72, ("up", "haut"), "up"), (75, ("left", "gauche"), "left"),
+                                    (77, ("right", "droite"), "right"), (80, ("down", "bas"), "down")):
+            for nom in noms:  # nom donné par Windows anglais, puis français
+                self.assertEqual(touche_pydirectinput(code, nom), attendu)
 
     def test_etendue_non_prise_en_charge(self):  # Suppr/Fin/Impr. écran : faux scan code avec pydirectinput
-        self.assertIsNone(touche_pydirectinput(83, "delete", True))
-        self.assertIsNone(touche_pydirectinput(55, "printscreen", True))
+        for code, nom in ((83, "delete"), (83, "suppr"), (55, "print screen"), (55, "impr.ecran"), (79, "fin"),
+                          (29, "right ctrl"), (29, "ctrl droite"), (56, "alt gr"), (56, "alt droite")):
+            self.assertIsNone(touche_pydirectinput(code, nom), nom)
+        self.assertEqual(touche_pydirectinput(29, "ctrl"), "ctrl")
+        self.assertEqual(touche_pydirectinput(56, "alt"), "alt")
 
     def test_pave_numerique(self):  # numpad 8 (Verr. num) n'est pas la flèche haut
-        self.assertIsNone(touche_pydirectinput(72, "8", False))
-        self.assertIsNone(touche_pydirectinput(72, "up", False, True))
-        self.assertIsNone(touche_pydirectinput(53, "/", False, True))
-        self.assertIsNone(touche_pydirectinput(28, "enter", False, True))
-        self.assertEqual(touche_pydirectinput(28, "enter", False), "enter")
+        self.assertIsNone(touche_pydirectinput(72, "8", True))
+        self.assertIsNone(touche_pydirectinput(72, "up", True))
+        self.assertIsNone(touche_pydirectinput(53, "/", True))
+        self.assertIsNone(touche_pydirectinput(28, "enter", True))
+        self.assertEqual(touche_pydirectinput(28, "enter"), "enter")
 
     def test_inconnue(self):
-        self.assertIsNone(touche_pydirectinput(999, "truc", False))
-
-    def test_etendue_inconnue(self):
-        self.assertIsNone(touche_pydirectinput(999, "truc", True))
+        self.assertIsNone(touche_pydirectinput(999, "truc"))
 
 
 class TestConfig(unittest.TestCase):

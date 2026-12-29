@@ -1,4 +1,4 @@
-"""Logique pure de l'app : durées, (plus tard) planification et config."""
+"""Logique pure de l'app : durées, planification, touches et config."""
 import json
 import math
 import os
@@ -20,7 +20,7 @@ _FORMATS = [  # (regex, secondes par groupe)
     (r"(\d+):([0-5]?\d):([0-5]?\d)", (3600, 60, 1)),
     (r"(\d+):([0-5]?\d)", (60, 1)),
     (rf"{_NB}h(?:(\d+))?", (3600, 60)),
-    (rf"{_NB}(?:m|min)", (60,)),
+    (rf"{_NB}(?:min|m)(?:(\d+)s?)?", (60, 1)),
     (rf"{_NB}s?", (1,)),
 ]
 
@@ -43,6 +43,8 @@ def format_duree(secondes):
     if s < 3600:
         m, r = divmod(s, 60)
         return f"{m} min" + (f" {r:02d}" if r else "")
+    if s % 60:
+        return f"{s // 3600}:{s // 60 % 60:02d}:{s % 60:02d}"
     h, r = divmod(s // 60, 60)
     return f"{h} h" + (f" {r:02d}" if r else "")
 
@@ -54,7 +56,7 @@ def _pas(ref):
 def pas_duree(secondes, sens):
     """Valeur après un clic sur +/- ; le pas dépend de la valeur avant (+) ou juste en dessous (-)."""
     ref = secondes if sens > 0 else secondes - 1e-9
-    return max(DUREE_MIN, round(secondes + sens * _pas(ref), 1))
+    return min(DUREE_MAX, max(DUREE_MIN, round(secondes + sens * _pas(ref), 1)))
 
 
 def pas_appuis(n, sens):
@@ -63,20 +65,26 @@ def pas_appuis(n, sens):
     return max(1, n - 1 if n <= 100 else max(100, n - 10))
 
 
-FLECHES = ("up", "down", "left", "right")  # seules touches étendues que pydirectinput 1.0.4 envoie correctement
+# Reconnues par leur scan code : leur nom dépend de la langue de Windows (« haut », « suppr »…).
+FLECHES = {72: "up", 75: "left", 77: "right", 80: "down"}  # seules étendues que pydirectinput 1.0.4 envoie correctement
+_AUTRES_ETENDUES = (55, 71, 73, 79, 81, 82, 83)  # hors pavé numérique : Impr. écran, Début, Page, Fin, Inser, Suppr
 _INVERSE = {}  # scan code -> premier nom de KEYBOARD_MAPPING (les noms partagent parfois un code)
 for _nom, _code in pydirectinput.KEYBOARD_MAPPING.items():
-    if _nom not in FLECHES:  # code 72 etc. : sans flèche, le pavé numérique ne devient pas une flèche
+    if _nom not in FLECHES.values():  # code 72 etc. : sans flèche, le pavé numérique ne devient pas une flèche
         _INVERSE.setdefault(_code, _nom)
 
 
-def touche_pydirectinput(scan_code, nom, etendue, pave=False):
+def touche_pydirectinput(scan_code, nom, pave=False):
     """Touche capturée (lib keyboard) -> nom pydirectinput envoyant la même touche physique, ou None."""
-    if etendue:  # les autres étendues (Suppr, Fin...) auraient un faux scan code : non prises en charge
-        return nom if nom in FLECHES else None
+    if not pave:
+        if scan_code in FLECHES:
+            return FLECHES[scan_code]
+        # pydirectinput enverrait une autre touche (« . » du pavé pour Suppr, Ctrl gauche pour Ctrl droit...)
+        if scan_code in _AUTRES_ETENDUES or (scan_code in (29, 56) and re.search(r"right|droit|alt gr", nom)):
+            return None
     if pave and scan_code in (28, 53):  # Entrée / « / » du pavé : pydirectinput enverrait la touche principale
         return None
-    if nom not in FLECHES and pydirectinput.KEYBOARD_MAPPING.get(nom) == scan_code:  # 'space' plutôt que ' '
+    if nom not in FLECHES.values() and pydirectinput.KEYBOARD_MAPPING.get(nom) == scan_code:  # 'space' plutôt que ' '
         return nom
     return _INVERSE.get(scan_code)  # sinon (ex. AZERTY : 'z' capturé, code physique de 'w')
 
