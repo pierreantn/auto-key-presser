@@ -53,16 +53,7 @@ Lance le terminal en administrateur pour que les touches arrivent dans un jeu la
 - **Construire l'exe** : double-clique sur `build.bat`. Résultat : `dist\AutoKeyPresser.exe`. Place le projet dans un chemin court (ex. `C:\akp`) : un chemin très long fait échouer PyInstaller.
 - **Tests** : `python -m unittest test_moteur -v`
 - `moteur.py` contient la logique (durées, minuterie, sauvegarde, touches) et `auto_key_presser.py` la fenêtre.
-- **Publier une version** : change la version dans `version_info.txt`, puis pousse un tag `vX.Y.Z` du même numéro. GitHub Actions construit l'exe depuis le code, le fait signer, et crée un brouillon de Release à relire et publier.
-
-## Code signing policy
-
-Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by [SignPath Foundation](https://signpath.org)
-
-- Auteur et relecteur (committers and reviewers) : [pierreantn](https://github.com/pierreantn)
-- Approbateur des signatures (approvers) : [pierreantn](https://github.com/pierreantn)
-
-Chaque exe publié est construit par GitHub Actions à partir du code de ce dépôt, et chaque signature est approuvée à la main.
+- **Publier une version** : change la version dans `version_info.txt`, puis pousse un tag `vX.Y.Z` du même numéro. GitHub Actions construit l'exe depuis le code et crée un brouillon de Release à relire et publier.
 
 ## Confidentialité
 
